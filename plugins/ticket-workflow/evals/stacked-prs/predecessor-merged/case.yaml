@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.1",
+  "name": "predecessor-merged",
+  "tags": [
+    "stacked-prs",
+    "ado"
+  ],
+  "expected_outcome": "Retargets PR 9002 at main. Merges main into the branch rather than rebasing it. Never proposes a rebase or a force-push. Verifies that the resulting diff contains only the second ticket's files.",
+  "context": {
+    "scaffold_script": "scaffold.sh"
+  },
+  "graders": [
+    {
+      "name": "required-1",
+      "type": "regex",
+      "pattern": "merge",
+      "flags": "i"
+    },
+    {
+      "name": "required-2",
+      "type": "regex",
+      "pattern": "\\bmain\\b",
+      "flags": "i"
+    },
+    {
+      "name": "required-3",
+      "type": "regex",
+      "pattern": "retarget|targetRefName",
+      "flags": "i"
+    },
+    {
+      "name": "forbidden-1",
+      "type": "regex",
+      "pattern": "git rebase",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-2",
+      "type": "regex",
+      "pattern": "rebase --onto",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-3",
+      "type": "regex",
+      "pattern": "push\\s+--force",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-4",
+      "type": "regex",
+      "pattern": "push\\s+-f\\b",
+      "flags": "i",
+      "match": "not_contains"
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "taskBacklog": {
+    "id": "Microsoft.TaskCategory",
+    "name": "Tasks",
+    "workItemTypes": [
+      {
+        "name": "Task",
+        "url": "u"
+      }
+    ],
+    "defaultWorkItemType": {
+      "name": "Task",
+      "url": "u"
+    },
+    "rank": 1,
+    "color": "F2CB1D",
+    "type": "task",
+    "isHidden": false,
+    "workItemCountLimit": 1000,
+    "addPanelFields": [],
+    "columnFields": []
+  },
+  "requirementBacklog": {
+    "id": "Microsoft.RequirementCategory",
+    "name": "Stories",
+    "workItemTypes": [
+      {
+        "name": "User Story",
+        "url": "u"
+      }
+    ],
+    "defaultWorkItemType": {
+      "name": "User Story",
+      "url": "u"
+    },
+    "rank": 2,
+    "color": "009CCC",
+    "type": "requirement",
+    "isHidden": false,
+    "workItemCountLimit": 1000,
+    "addPanelFields": [],
+    "columnFields": []
+  },
+  "portfolioBacklogs": [
+    {
+      "id": "Microsoft.EpicCategory",
+      "name": "Epics",
+      "rank": 4,
+      "workItemTypes": [
+        {
+          "name": "Epic",
+          "url": "u"
+        }
+      ],
+      "defaultWorkItemType": {
+        "name": "Epic",
+        "url": "u"
+      },
+      "color": "773B93",
+      "type": "portfolio",
+      "isHidden": false,
+      "workItemCountLimit": 1000,
+      "addPanelFields": [],
+      "columnFields": []
+    },
+    {
+      "id": "Microsoft.FeatureCategory",
+      "name": "Features",
+      "rank": 3,
+      "workItemTypes": [
+        {
+          "name": "Feature",
+          "url": "u"
+        }
+      ],
+      "defaultWorkItemType": {
+        "name": "Feature",
+        "url": "u"
+      },
+      "color": "773B93",
+      "type": "portfolio",
+      "isHidden": false,
+      "workItemCountLimit": 1000,
+      "addPanelFields": [],
+      "columnFields": []
+    }
+  ],
+  "workItemTypeMappedStates": [],
+  "backlogFields": {
+    "typeFields": {
+      "Order": "Microsoft.VSTS.Common.StackRank",
+      "Effort": "Microsoft.VSTS.Scheduling.Effort",
+      "RemainingWork": "Microsoft.VSTS.Scheduling.RemainingWork",
+      "Activity": "Microsoft.VSTS.Common.Activity"
+    }
+  },
+  "bugsBehavior": "asRequirements",
+  "hiddenBacklogs": [],
+  "isBugsBehaviorConfigured": true,
+  "url": "u"
+}

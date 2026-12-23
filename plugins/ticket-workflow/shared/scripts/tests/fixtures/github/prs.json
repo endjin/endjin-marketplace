@@ -1,0 +1,143 @@
+{
+  "data": {
+    "repository": {
+      "pullRequests": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "p1"
+        },
+        "nodes": [
+          {
+            "number": 11,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "feature/101-export",
+            "baseRefName": "trunk",
+            "reviewDecision": "CHANGES_REQUESTED",
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false
+                },
+                {
+                  "isResolved": true
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": true,
+                "endCursor": "t1"
+              }
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 12,
+            "state": "MERGED",
+            "isDraft": false,
+            "headRefName": "fix/102-total",
+            "baseRefName": "trunk",
+            "reviewDecision": "APPROVED",
+            "mergeable": "UNKNOWN",
+            "reviewThreads": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 13,
+            "state": "OPEN",
+            "isDraft": true,
+            "headRefName": "other/101-x",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 14,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "feature/999-elsewhere",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 16,
+            "state": "CLOSED",
+            "isDraft": true,
+            "headRefName": "feature/103-button",
+            "baseRefName": "feature/101-export",
+            "reviewDecision": "REVIEW_REQUIRED",
+            "mergeable": "CONFLICTING",
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false
+                }
+              ]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 17,
+            "state": "OPEN",
+            "isDraft": true,
+            "headRefName": "feature/104-release-notes",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}

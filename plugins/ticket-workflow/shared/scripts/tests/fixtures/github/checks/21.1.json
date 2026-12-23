@@ -1,0 +1,1 @@
+{"headRefOid":"bbb222","statusCheckRollup":[{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-04T13:05:00Z"},{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-12-04T13:05:00Z"}]}

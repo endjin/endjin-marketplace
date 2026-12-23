@@ -1,0 +1,38 @@
+{
+  "count": 3,
+  "value": [
+    {
+      "id": "77777770-7777-7777-7777-777777777777",
+      "name": "Iteration 1",
+      "path": "Example CMMI\\Release 1\\Iteration 1",
+      "attributes": {
+        "startDate": null,
+        "finishDate": null,
+        "timeFrame": "past"
+      },
+      "url": "u"
+    },
+    {
+      "id": "77777771-7777-7777-7777-777777777777",
+      "name": "Iteration 2",
+      "path": "Example CMMI\\Release 1\\Iteration 2",
+      "attributes": {
+        "startDate": null,
+        "finishDate": null,
+        "timeFrame": "past"
+      },
+      "url": "u"
+    },
+    {
+      "id": "77777772-7777-7777-7777-777777777777",
+      "name": "Iteration 3",
+      "path": "Example CMMI\\Release 1\\Iteration 3",
+      "attributes": {
+        "startDate": null,
+        "finishDate": null,
+        "timeFrame": "past"
+      },
+      "url": "u"
+    }
+  ]
+}

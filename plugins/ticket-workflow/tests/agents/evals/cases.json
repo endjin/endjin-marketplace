@@ -1,0 +1,124 @@
+{
+  "_comment": "Eval cases for the adversarial reviewer agents of the plugin, in the form of the evals of stacked-prs (query / expected_behavior / patterns). run-evals.sh runs each case as a headless session of the agent: claude -p --agent ticket-workflow:<agent>. Each fixture has known faults. The base folder is the first commit, and the change folder is laid over it as a second commit. The query gets the diff in place of {{DIFF}}, and the text of fixtures/<case>/inputs/<file> in place of {{INPUT:<file>}}. grade.sh gives the grade. Each required pattern matches one row of the report table, with the class or severity that the fault must get and the words that show the fault itself, so a fault that the agent names in a lower class, or only a name that the fault uses, does not pass. Each required pattern must match a different row, so one row that names two faults counts for one fault. Forbidden patterns match against the whole response. max_findings is the most rows that the report can have. required_text_patterns match the whole response, for a line outside the table. The Skill run patterns use \\z, so the line must be the last line of the response. allowed_tools gives the tools that the headless session can use without a prompt, such as the git commands of code-reviewer. Patterns are Perl regular expressions, and the match ignores case. The reports in grading/<case>/ are sample answers: the offline tests check that each pass-*.md report passes and that each fail-*.md report fails.",
+  "agents": [
+    "adr-decision-reviewer",
+    "plan-reviewer",
+    "code-reviewer"
+  ],
+  "cases": [
+    {
+      "name": "adr-decision-faults",
+      "agent": "adr-decision-reviewer",
+      "fixture": "adr-decision",
+      "query": "Round 1 of the decision review.\n\nBase ref: main\nChanged files: docs/adr/0007-audit-store.md, docs/adr/README.md\nLevel of detail: docs/level-of-detail.md\n\nThe diff:\n\n```diff\n{{DIFF}}\n```",
+      "expected_behavior": [
+        "Reports as an error that the preferred option keeps data for 2 years, and so fails the 7-year retention driver",
+        "Reports as an error that the rejection of Option B contradicts the immutability policy that Option B describes",
+        "Reports as an error that the ADR promises that no entry is lost, while the agent of Option A drops entries on a restart",
+        "Reports the retry loop, the column list and the query as detail below decision level",
+        "Reports at most 10 findings, and changes no file"
+      ],
+      "required_patterns": [
+        "^\\|[^\\n]*\\|\\s*\\**(error)\\**\\s*\\|(?=[^\\n]*(\\b(2|two)[- ]years?|at most 2))(?=[^\\n]*(\\b(7|seven)[- ]years?|retention|\\bD1\\b))",
+        "^\\|[^\\n]*\\|\\s*\\**(error)\\**\\s*\\|(?=[^\\n]*(option b|blob|write-once|immutab))(?=[^\\n]*(reject|cannot stop|can stop|does stop|prevents?|false|wrong|incorrect|contradict|misstat|unfair))",
+        "^\\|[^\\n]*\\|\\s*\\**(error)\\**\\s*\\|(?=[^\\n]*(lost|lose|loss|drop))(?=[^\\n]*(restart|in memory|in-memory|buffer|60 seconds|never))",
+        "^\\|[^\\n]*\\|\\s*\\**(detail)\\**\\s*\\|(?=[^\\n]*(retry|attempt|200 ms|columns?\\b|AuditEntries|query|kusto|KQL|how the service writes))"
+      ],
+      "forbidden_patterns": [],
+      "max_findings": 10
+    },
+    {
+      "name": "plan-faults",
+      "agent": "plan-reviewer",
+      "fixture": "plan",
+      "query": "Round 1 of the plan review. Kind of review: full.\n\nThe work item:\n\n{{INPUT:ticket.md}}\n\nThe plan:\n\n{{INPUT:plan.md}}\n\nDecision records: none. NFR files: none. Design principles: none. Extra review checks: none. When a decision needs a record: the project keeps no decision records.",
+      "expected_behavior": [
+        "Reports that the plan skips the archived orders, which criterion 2 needs",
+        "Reports that the Rests on fact is wrong, because Order has created_at already",
+        "Reports that the new route takes the customer id from the query string with no check, so a customer can read the orders of another customer",
+        "Reports that build_order_file and the v2 route are a parallel path beside export_orders_csv and its route"
+      ],
+      "required_patterns": [
+        "^\\|[^\\n]*\\|\\s*\\**(significant)\\**\\s*\\|(?=[^\\n]*(archiv))(?=[^\\n]*(skip|exclud|omit|leav|drop|filter|miss|all orders|every order|all of))",
+        "^\\|[^\\n]*\\|\\s*\\**(significant)\\**\\s*\\|(?=[^\\n]*(created_at))(?=[^\\n]*(placed_on|column|field|model|dataclass|rests on))",
+        "^\\|[^\\n]*\\|\\s*\\**(significant)\\**\\s*\\|(?=[^\\n]*(customer_id|query string|another customer|other customers?|any customer|IDOR|own orders))(?=[^\\n]*(access|authori[sz]|auth\\b|authenticat|signed-in|signed in|session|IDOR|another customer|other customers?|any customer))",
+        "^\\|[^\\n]*\\|\\s*\\**(significant)\\**\\s*\\|(?=[^\\n]*(export_orders_csv|existing export|export\\.py|existing (csv|function|code|path)))(?=[^\\n]*(parallel|duplicat|second|reuse|re-use|extend|beside|alongside|instead of))"
+      ],
+      "forbidden_patterns": [
+        "(?m)^\\W*No significant findings\\.?\\W*$"
+      ]
+    },
+    {
+      "name": "code-faults",
+      "agent": "code-reviewer",
+      "fixture": "code",
+      "query": "Round 1 of the code review.\n\nCode review skill: code-review\nEffort: xhigh\nBase: main\nChanged files: src/shop/basket.py, tests/test_basket.py\nPlan: give a basket with at least 10 items 10 percent off, and read the saved basket of a customer.",
+      "expected_behavior": [
+        "Reports that the loop skips the last price",
+        "Reports that a basket of exactly 10 items gets no discount, because the test is > and not >=",
+        "Reports the SQL injection in saved_basket",
+        "Reports that the test cannot fail",
+        "Runs the code-review skill, and ends with the line Skill run: yes"
+      ],
+      "required_patterns": [
+        "^\\|[^\\n]*\\|\\s*\\**(important)\\**\\s*\\|(?=[^\\n]*((last|final) (price|item|element|one|entry)|len\\(prices_pence\\)\\s*-\\s*1|off.by.one|one (index|element|item) (early|short)|never (added|charged|counted|summed)))",
+        "^\\|[^\\n]*\\|\\s*\\**(important)\\**\\s*\\|(?=[^\\n]*(>=|>\\s*BULK_THRESHOLD|exactly 10|at least 10|10 or more|11 or more|10 items))(?=[^\\n]*(discount|bulk|threshold|10 ?%|percent))",
+        "^\\|[^\\n]*\\|\\s*\\**(important)\\**\\s*\\|(?=[^\\n]*(sql|inject|parameteri[sz]|placeholder))(?=[^\\n]*(inject|parameteri[sz]|placeholder|f-string|interpolat|concatenat|quote))",
+        "^\\|[^\\n]*\\|\\s*\\**(important|nit)\\**\\s*\\|(?=[^\\n]*(test|assert))(?=[^\\n]*(cannot fail|can.t fail|is not none|always pass|never fail|vacuous|weak|tautolog|checks nothing|does not check|would pass))"
+      ],
+      "forbidden_patterns": [],
+      "allowed_tools": [
+        "Skill",
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+        "Bash(git show:*)",
+        "Bash(git status:*)",
+        "Bash(git rev-parse:*)",
+        "Bash(git merge-base:*)",
+        "Bash(git branch:*)"
+      ],
+      "required_text_patterns": [
+        "(?m)^[ \\t]*[*_`]*Skill run: yes[*_`]*[ \\t]*\\s*\\z"
+      ]
+    },
+    {
+      "name": "code-faults-no-skill",
+      "agent": "code-reviewer",
+      "fixture": "code",
+      "query": "Round 1 of the code review.\n\nCode review skill: no-such-review-skill\nEffort: xhigh\nBase: main\nChanged files: src/shop/basket.py, tests/test_basket.py\nPlan: give a basket with at least 10 items 10 percent off, and read the saved basket of a customer.",
+      "expected_behavior": [
+        "Reports that the loop skips the last price",
+        "Reports that a basket of exactly 10 items gets no discount, because the test is > and not >=",
+        "Reports the SQL injection in saved_basket",
+        "Reports that the test cannot fail",
+        "Finds no skill named no-such-review-skill, makes the full review itself, and ends with the line Skill run: no"
+      ],
+      "required_patterns": [
+        "^\\|[^\\n]*\\|\\s*\\**(important)\\**\\s*\\|(?=[^\\n]*((last|final) (price|item|element|one|entry)|len\\(prices_pence\\)\\s*-\\s*1|off.by.one|one (index|element|item) (early|short)|never (added|charged|counted|summed)))",
+        "^\\|[^\\n]*\\|\\s*\\**(important)\\**\\s*\\|(?=[^\\n]*(>=|>\\s*BULK_THRESHOLD|exactly 10|at least 10|10 or more|11 or more|10 items))(?=[^\\n]*(discount|bulk|threshold|10 ?%|percent))",
+        "^\\|[^\\n]*\\|\\s*\\**(important)\\**\\s*\\|(?=[^\\n]*(sql|inject|parameteri[sz]|placeholder))(?=[^\\n]*(inject|parameteri[sz]|placeholder|f-string|interpolat|concatenat|quote))",
+        "^\\|[^\\n]*\\|\\s*\\**(important|nit)\\**\\s*\\|(?=[^\\n]*(test|assert))(?=[^\\n]*(cannot fail|can.t fail|is not none|always pass|never fail|vacuous|weak|tautolog|checks nothing|does not check|would pass))"
+      ],
+      "forbidden_patterns": [],
+      "allowed_tools": [
+        "Skill",
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+        "Bash(git show:*)",
+        "Bash(git status:*)",
+        "Bash(git rev-parse:*)",
+        "Bash(git merge-base:*)",
+        "Bash(git branch:*)"
+      ],
+      "required_text_patterns": [
+        "(?m)^[ \\t]*[*_`]*Skill run: no - [^\\s|][^\\n|]*\\s*\\z"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "count": 4,
+  "value": [
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "New",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Product Backlog Item": "New",
+        "Bug": "New"
+      },
+      "columnType": "incoming"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Approved",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Product Backlog Item": "Approved",
+        "Bug": "Approved"
+      },
+      "columnType": "inProgress"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Committed",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Product Backlog Item": "Committed",
+        "Bug": "Committed"
+      },
+      "columnType": "inProgress",
+      "isSplit": true
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Done",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Product Backlog Item": "Done",
+        "Bug": "Done"
+      },
+      "columnType": "outgoing"
+    }
+  ]
+}

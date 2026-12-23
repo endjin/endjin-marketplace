@@ -1,0 +1,3 @@
+{"headRefOid":"aaa111","statusCheckRollup":[
+ {"__typename":"CheckRun","name":"old","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-01T09:00:00Z"},
+ {"__typename":"CheckRun","name":"tests","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z"}]}

@@ -14,7 +14,8 @@ endjin-marketplace/
     │   │   └── plugin.json       # Plugin manifest
     │   └── skills/
     │       └── explain-diff-html/
-    │           └── SKILL.md      # One directory per skill
+    │           ├── SKILL.md      # One directory per skill
+    │           └── shell.html    # The page shell that the skill fills
     ├── writing-tools/
     │   ├── .claude-plugin/
     │   │   └── plugin.json
@@ -23,6 +24,16 @@ endjin-marketplace/
     │           ├── SKILL.md
     │           ├── references/
     │           └── scripts/
+    ├── ticket-workflow/          # Skills, reviewer agents and a SessionStart hook
+    │   ├── .claude-plugin/
+    │   │   └── plugin.json       # Depends on code-review-tools
+    │   ├── skills/
+    │   ├── agents/
+    │   ├── hooks/
+    │   ├── rules/
+    │   ├── shared/
+    │   ├── evals/                # Run with `claude plugin eval`
+    │   └── tests/                # Run with `bash plugins/ticket-workflow/tests/run-all.sh`
     └── wip/                      # A mod: a hooks module instead of skills
         ├── .claude-plugin/
         │   └── plugin.json
@@ -42,6 +53,7 @@ Each plugin entry in `marketplace.json` references its directory with an explici
 | [`code-review-tools`](#code-review-tools) | Skill | `explain-diff-html`: a rich, self-contained HTML explanation of a code change, branch, or PR |
 | [`writing-tools`](#writing-tools) | Skill | `clear-technical-writing`: writes and rewrites technical text so it is plain, consistent, and inclusive |
 | [`wip`](#wip) | Mod (Claude Code only) | A side pane that tracks the defects, issues, tasks and decisions your sessions turn up |
+| [`ticket-workflow`](#ticket-workflow) | Skills, agents and a hook (Claude Code only) | Takes a ticket from the work item to a pull request that is ready to merge, on Azure DevOps or GitHub |
 
 Install any of them with `/plugin install <plugin>@endjin` once the marketplace is added; see [Using the marketplace with Claude Code](#using-the-marketplace-with-claude-code).
 
@@ -64,6 +76,8 @@ To use it, name the change you want explained:
 You can also ask in your own words, for example "give me a rich explanation of this diff", and the agent picks the skill up from its description.
 
 The page is saved as `.explanations/YYYY-MM-DD-explanation-<slug>.html` at the repository root, and `.explanations/` is added to `.gitignore`. Open the file in VS Code's Simple Browser or in your own browser.
+
+Another skill can call it with the diff command, the output path and the facts of the change, as `ticket-workflow:explain-pr` does for a pull request. The skill then writes the page to that path, and does not change `.gitignore`. The caller decides whether to commit the page.
 
 ### writing-tools
 
@@ -102,6 +116,22 @@ Deciding, fixing and directing each send the item to Claude as a prompt in the s
 Every session that has the plugin enabled shares one WIP list. It is a folder of JSON change records, `~/.claude/wip/items/`, in which no file is ever rewritten, so sessions that change the same item do not overwrite each other. The pane shows the current project's items; select **All projects** to see the rest. The status line shows the open count, for example `wip: 4 open, 1 to decide`.
 
 See the [wip README](plugins/wip/README.md) for the tools Claude uses, the storage format, and how to develop the mod.
+
+### ticket-workflow
+
+`ticket-workflow` takes a ticket from a work item to a pull request that is ready to merge. Its skills refine and plan the ticket, implement it, review it and explain the diff. Two skills run a sequence of tickets, or a whole iteration, in unattended sessions, as a stack of pull requests. It works with Azure DevOps and with GitHub, and it needs Claude Code.
+
+The skills read the facts of your project from one file in your repo, `.claude/ticket-workflow/project.md`. Write it with the setup skill, in an interactive session:
+
+```text
+/ticket-workflow:setup
+/ticket-workflow:plan-ticket 1234
+/ticket-workflow:implement-ticket 1234
+```
+
+The reviews run in reviewer agents with read-only tools. `explain-pr` uses `explain-diff-html` from `code-review-tools`, so Claude Code installs `code-review-tools` with this plugin.
+
+See the [ticket-workflow README](plugins/ticket-workflow/README.md) for what you need, the skills, the agents, the writing rules, and how to develop and test the plugin.
 
 ## Using the marketplace with Claude Code
 
