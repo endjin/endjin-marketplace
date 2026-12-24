@@ -7,8 +7,10 @@ description: Use when the user asks for a rich explanation of a code change, dif
 
 Make a rich, interactive explanation of a code change, as one HTML page.
 
-This skill makes no call to a code host and reads no project file. It reads the diff with `git`,
-reads the code around the change, and writes one file.
+This skill reads no project file. It reads the diff with `git`, reads the code around the change,
+and writes one file. When a caller gives the diff command, the skill makes no call to a code host.
+It calls the host only to find the two branches of a PR that the user names directly, as
+[Find the branches of a PR](#find-the-branches-of-a-pr) describes.
 
 ## 1. Find the inputs
 
@@ -17,7 +19,7 @@ or in the conversation. When the user asks directly, find each one yourself.
 
 | Input | When nobody gives it |
 | --- | --- |
-| **The diff command**, such as `git diff origin/main...origin/feature/x` | Ask the user what to explain: a PR, a branch or the local changes. For a branch, fetch, then diff it against the remote branch of its target, such as `git diff origin/main...HEAD`. A local `main` can be stale. |
+| **The diff command**, such as `git diff origin/main...origin/feature/x` | Ask the user what to explain: a PR, a branch or the local changes. For a PR, see [Find the branches of a PR](#find-the-branches-of-a-pr). For a branch, fetch, then diff it against the remote branch of its target, such as `git diff origin/main...HEAD`. A local `main` can be stale. |
 | **The output path** | `.explanations/YYYY-MM-DD-explanation-<slug>.html` at the root of the repo, with today's date. See [5. Save](#5-save). |
 | **The facts of the change**: the PR number and title, the author, the source and target branches, the work items | Read the ones that the diff and `git log` give. Leave out the others. |
 | **The product name and the repo name** | The name of the root folder of the repo, for both. |
@@ -26,6 +28,22 @@ or in the conversation. When the user asks directly, find each one yourself.
 Always read the diff with the command that you have. Never explain `HEAD` or a local `main` when
 the change is a PR: you are often not on its branch, and a stale local `main` moves the merge base.
 Both errors are silent, and the page then explains the wrong change.
+
+### Find the branches of a PR
+
+When the user names a PR, such as `PR 42`, and no caller gave a diff command, `git` cannot give the
+branches of the PR from its number. Find the source branch and the target branch in this order:
+
+1. **The CLI of the code host**, when the `origin` remote is on that host and the CLI is signed in:
+   - GitHub: `gh pr view 42 --json number,title,author,headRefName,baseRefName`.
+   - Azure DevOps: `az repos pr show --id 42 --query '{title: title, author: createdBy.displayName, source: sourceRefName, target: targetRefName}'`,
+     with the `azure-devops` extension of the Azure CLI. Remove `refs/heads/` from each branch.
+
+   The call only reads. It also gives the title and the author for the facts of the change.
+2. **The user.** With no such CLI, or when the call fails, ask the user for the two branches. Do not
+   guess them from the branch names of the repo.
+
+Then fetch both branches, and diff them: `git diff origin/{target}...origin/{source}`.
 
 ## 2. Write the sections
 

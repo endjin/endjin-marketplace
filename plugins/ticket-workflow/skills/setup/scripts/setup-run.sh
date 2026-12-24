@@ -5,7 +5,9 @@
 #
 # The files of a run are in one folder outside the repo: ${TMPDIR:-/tmp}/ticket-workflow-setup-<id>,
 # where <id> comes from the path of the repo. The script finds it again on each command, because the
-# shell of the skill keeps no variable from one command to the next.
+# shell of the skill keeps no variable from one command to the next. Only the user can read the
+# folder, and the script refuses a folder or a link that another user made at that path. Two
+# sessions that run the skill in one work tree at the same time share the folder: run one at a time.
 #
 #   setup-run.sh start                   Start a run: empty the folder. Print `first` or `second`.
 #   setup-run.sh detect                  Detect the repo (detect-repo.sh). Print the values.
@@ -48,8 +50,13 @@ if command -v sha256sum > /dev/null; then id=$(printf '%s' "$top" | sha256sum | 
 else id=$(printf '%s' "$top" | shasum -a 256 | cut -c 1-12); fi
 d="${TMPDIR:-/tmp}/ticket-workflow-setup-$id"
 
+# The name of the folder is predictable, so another user of the machine can make it first.
+if [ -e "$d" ] || [ -L "$d" ]; then
+  { [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ]; } || die "the run folder $d is not a folder of this user. Remove it, or set TMPDIR to a folder of your own."
+fi
+
 need() { [ -f "$d/$1" ] || die "run '$2' first"; }
-touch_all() { mkdir -p "$d"; touch "$d/detected" "$d/derived" "$d/answers"; }
+touch_all() { mkdir -p -m 700 "$d"; touch "$d/detected" "$d/derived" "$d/answers"; }
 
 # The value of one binding in a values file.
 value() { awk -v k="$2" 'index($0, k " = ") == 1 { v = substr($0, length(k) + 4) } END { print v }' "$1"; }

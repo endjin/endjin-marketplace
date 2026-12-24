@@ -20,9 +20,18 @@
 # The columns of a pull request row are:
 #
 #   <status>        active (open), completed (merged) or abandoned (closed with no merge).
-#   <vote>          approved, waiting (changes requested) or none.
+#   <vote>          approved, waiting or none. GitHub has no rejected vote. The vote is waiting when:
+#                   - a reviewer requested changes; or
+#                   - the user of the sign-in submitted a review with a summary, and no open thread
+#                     is newer than that review. GitHub does not let the author of a pull request
+#                     request changes on it, so this is the signal of a person who reviews the
+#                     pull requests that their own run opened. A review with no summary does not
+#                     count: each comment and each reply that a session posts is such a review.
 #   <merge status>  succeeded (no conflict), conflicts, or -.
 #   <active threads> The review threads that are not resolved, for an open pull request, else -.
+#                   A thread of a review that is not submitted yet does not count.
+#   <thread activity> The time of the newest comment of an active thread, or of the last edit of
+#                   that comment. - with no active thread.
 #   <build>         The state of the checks of the head commit: succeeded, failed, inProgress or none.
 #
 # The script only reads. It uses the sign-in of the GitHub CLI, and reads these bindings:
@@ -157,8 +166,13 @@ cut -f 2 "$tmp/tickets.tsv" | jq -s '.' > "$tmp/all-ids.json"
 prs_q='query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) {
   pullRequests(first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes {
     number state isDraft headRefName baseRefName reviewDecision mergeable
-    reviewThreads(first: 100) { pageInfo { hasNextPage endCursor } nodes { isResolved } }
-    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }'
+    latestOpinionatedReviews(first: 50) { nodes { state } }
+    reviews(last: 100, states: [COMMENTED]) { nodes { body submittedAt viewerDidAuthor } }
+    reviewThreads(first: 100) { pageInfo { hasNextPage endCursor } nodes { ...t } }
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }
+  fragment t on PullRequestReviewThread { isResolved
+    opened: comments(first: 1) { nodes { state pullRequestReview { submittedAt } } }
+    newest: comments(last: 1) { nodes { updatedAt } } }'
 : > "$tmp/prs.jsonl"
 after=""
 # The 200 pull requests that changed last, as the Azure DevOps implementation reads.
@@ -169,21 +183,24 @@ for _ in 1 2; do
   after=$(jq -r '.data.repository.pullRequests.pageInfo.endCursor' "$tmp/page.json")
 done
 
-# A pull request can have more than 100 review threads. Count the open threads of the later pages
-# of each open pull request that has them.
+# A pull request can have more than 100 review threads. Read the later pages of each open pull
+# request that has them.
 threads_q='query($owner: String!, $name: String!, $pr: Int!, $after: String) { repository(owner: $owner, name: $name) {
-  pullRequest(number: $pr) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }'
+  pullRequest(number: $pr) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { ...t } } } } }
+  fragment t on PullRequestReviewThread { isResolved
+    opened: comments(first: 1) { nodes { state pullRequestReview { submittedAt } } }
+    newest: comments(last: 1) { nodes { updatedAt } } }'
 echo '{}' > "$tmp/more-threads.json"
 jq -r 'select(.state == "OPEN" and .reviewThreads.pageInfo.hasNextPage == true) | "\(.number) \(.reviewThreads.pageInfo.endCursor)"' "$tmp/prs.jsonl" |
   while read -r pr after; do
-    more=0
+    : > "$tmp/more.jsonl"
     while :; do
       gh api graphql -f query="$threads_q" -F owner="$owner" -F name="$name" -F pr="$pr" -f after="$after" < /dev/null > "$tmp/page.json"
-      more=$(( more + $(jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' "$tmp/page.json") ))
+      jq -c '.data.repository.pullRequest.reviewThreads.nodes[]' "$tmp/page.json" >> "$tmp/more.jsonl"
       [[ $(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage' "$tmp/page.json") == true ]] || break
       after=$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor' "$tmp/page.json")
     done
-    jq --arg pr "$pr" --argjson n "$more" '. + {($pr): $n}' "$tmp/more-threads.json" > "$tmp/more.json" && mv "$tmp/more.json" "$tmp/more-threads.json"
+    jq --arg pr "$pr" --slurpfile nodes "$tmp/more.jsonl" '. + {($pr): $nodes}' "$tmp/more-threads.json" > "$tmp/more.json" && mv "$tmp/more.json" "$tmp/more-threads.json"
   done
 
 jq -r -s --slurpfile ids "$tmp/all-ids.json" --slurpfile more "$tmp/more-threads.json" --argjson prefixes "$prefixes_json" '
@@ -194,10 +211,20 @@ jq -r -s --slurpfile ids "$tmp/all-ids.json" --slurpfile more "$tmp/more-threads
   | (if $head == null then null else ($ref | ltrimstr($head) | capture("^(?<id>[0-9]+)-")? // null) end) as $m
   | select($m != null and (($ids[0] | index($m.id | tonumber)) != null))
   | (if .state == "OPEN" then "active" elif .state == "MERGED" then "completed" else "abandoned" end) as $status
+  # The open threads of every page. A thread of a pending review is a draft of its author.
+  | [((.reviewThreads.nodes // []) + ($more[0][.number | tostring] // []))[]
+     | select(.isResolved | not) | select((.opened.nodes[0].state // "SUBMITTED") != "PENDING")] as $open
+  | ([.latestOpinionatedReviews.nodes[]?.state]) as $opinions
+  # The newest review with a summary that the user of the sign-in submitted.
+  | ([.reviews.nodes[]? | select(.viewerDidAuthor == true and ((.body // "") | test("\\S"))) | .submittedAt] | max) as $signal
+  | ([$open[] | .opened.nodes[0].pullRequestReview.submittedAt // ""] | max) as $newest
   | ["pr", .number, $status, .isDraft, .headRefName, .baseRefName,
-     (if .reviewDecision == "APPROVED" then "approved" elif .reviewDecision == "CHANGES_REQUESTED" then "waiting" else "none" end),
+     (if .reviewDecision == "CHANGES_REQUESTED" or ($opinions | index("CHANGES_REQUESTED")) then "waiting"
+      elif $signal != null and ($open | length) > 0 and $signal >= $newest then "waiting"
+      elif .reviewDecision == "APPROVED" or ($opinions | index("APPROVED")) then "approved" else "none" end),
      (if .mergeable == "MERGEABLE" then "succeeded" elif .mergeable == "CONFLICTING" then "conflicts" else "-" end),
-     (if $status == "active" then ([.reviewThreads.nodes[]? | select(.isResolved | not)] | length) + ($more[0][.number | tostring] // 0) else "-" end),
+     (if $status == "active" then ($open | length) else "-" end),
+     (if $status == "active" then ([$open[] | .newest.nodes[0].updatedAt // empty] | max // "-") else "-" end),
      (.commits.nodes[0].commit.statusCheckRollup.state // null
       | if . == "SUCCESS" then "succeeded" elif . == "FAILURE" or . == "ERROR" then "failed"
         elif . == "PENDING" or . == "EXPECTED" then "inProgress" else "none" end),

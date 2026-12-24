@@ -31,8 +31,10 @@ it.
 **`threads`: answer the user's review.** Read every active thread of the pull request
 (`list-pr-threads`). For each one, follow item 3 of step 4 of
 `<plugin root>/skills/implement-ticket/SKILL.md`: fix it, reply with what changed and resolve the thread,
-or reply with the reason and resolve it as won't fix. A thread that
-asks a question gets an answer, and stays active. A thread that changes a decision of the plan
+or reply with the reason and resolve it as won't fix. Read every comment of a thread, not only the
+first: a reply of the user can answer your question or change the request. A thread that
+asks a question gets an answer, and stays active. When the last comment of such a thread is your
+answer, and nobody replied, leave the thread as it is. A thread that changes a decision of the plan
 gets the change, and a line in your report. Regenerate the diff explanation only when the fixes
 change what it says.
 
@@ -62,7 +64,7 @@ where a line does not apply.
 - PR: the PR number, and its target branch
 - Commits: the count that this session pushed
 - Cause: for build, the cause of the failure in one sentence
-- Threads: for threads, the count fixed, the count resolved as WontFix, and the count left active
+- Threads: for threads, the count fixed, the count resolved as won't fix, and the count left active
 - Decisions changed: each decision of the plan that the user's review changed, or none
 - Tests: each suite that you ran, with its pass and fail counts
 

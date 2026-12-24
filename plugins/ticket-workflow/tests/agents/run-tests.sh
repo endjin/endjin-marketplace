@@ -10,6 +10,8 @@ set -uo pipefail
 plugin=$(cd "$(dirname "$0")/../.." && pwd)
 agents="$plugin/agents"
 agents_tests=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
 passed=0
 failed=0
@@ -100,6 +102,19 @@ for f in "$agents_tests"/evals/grading/*/*.md; do
   check "grade of $case_name/$file is $want" \
     '[[ $(bash "$agents_tests/evals/grade.sh" "$case_name" "$f") == "$want"* ]]'
 done
+
+# A pattern that perl rejects matches nothing. The grade must be an error, never PASS.
+sample=$(ls "$agents_tests"/evals/grading/code-faults/pass-*.md | head -n 1)
+for kind in required_patterns required_text_patterns forbidden_patterns; do
+  jq --arg k "$kind" '.cases |= map(if .name == "code-faults" then .[$k] = ((.[$k] // []) + ["(unclosed"]) else . end)' \
+    "$agents_tests/evals/cases.json" > "$work/bad-$kind.json"
+  out=$(CASES="$work/bad-$kind.json" bash "$agents_tests/evals/grade.sh" code-faults "$sample" 2> "$work/grade.err"); rc=$?
+  check "grade: a pattern in $kind that is not a regular expression is an error, not PASS" \
+    '[ $rc -eq 2 ] && [[ $out == ERROR* ]] && grep -q "not a valid regular expression: (unclosed" "$work/grade.err"'
+done
+check "grade: each pattern of cases.json is a valid regular expression" \
+  'jq -r ".cases[] | (.required_patterns // [])[], (.required_text_patterns // [])[], (.forbidden_patterns // [])[]" "$agents_tests/evals/cases.json" |
+     perl -ne "chomp; eval { qr/\$_/i; 1 } or exit 1"'
 
 echo
 echo "$passed passed, $failed failed"

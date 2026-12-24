@@ -20,7 +20,7 @@ check() { if (eval "$2"); then passed=$((passed + 1)); echo "PASS  $1"; else fai
 
 cases=()
 while IFS= read -r f; do cases+=("$(dirname "$f")"); done < <(find "$evals" -name case.yaml | LC_ALL=C sort)
-check "evals/ holds the 7 cases of stacked-prs" '[ "$(find "$evals/stacked-prs" -name case.yaml | wc -l)" -eq 7 ]'
+check "evals/ holds the 8 cases of stacked-prs" '[ "$(find "$evals/stacked-prs" -name case.yaml | wc -l)" -eq 8 ]'
 
 for dir in "${cases[@]}"; do
   c=${dir#"$evals"/}
@@ -48,14 +48,17 @@ for dir in "${cases[@]}"; do
     check "$c: the bindings are for GitHub, with invented names only" \
       'grep -qx "platform = github" "$b" && grep -qx "github.repo = example-org/example-app" "$b" && ! grep -Eq "^ado\.[a-z_]+ = [^n]" "$b"'
   else
-    check "$c: the bindings are the template, for Azure DevOps" 'cmp -s "$b" "$plugin/shared/project-template.md"'
+    check "$c: the bindings are the template, for Azure DevOps, but for the merge method" \
+      'diff <(grep -v "^branch.merge_method = " "$b") <(grep -v "^branch.merge_method = " "$plugin/shared/project-template.md") >/dev/null && grep -qx "platform = ado" "$b"'
   fi
 done
 
 # The merge method of the variants.
 check "github-merge-commit: the bindings use merge commits" \
   'grep -qx "branch.merge_method = merge" "$work/github-merge-commit/.claude/ticket-workflow/project.md"'
-for c in github-auto-retarget github-branch-kept; do
+check "ado-merge-commit: the bindings use merge commits" \
+  'grep -qx "branch.merge_method = merge" "$work/ado-merge-commit/.claude/ticket-workflow/project.md"'
+for c in github-auto-retarget github-branch-kept predecessor-merged only-the-next-pr retarget-is-not-enough wrong-diff-symptom; do
   check "$c: the bindings use squash merges" \
     'grep -qx "branch.merge_method = squash" "$work/$c/.claude/ticket-workflow/project.md"'
 done

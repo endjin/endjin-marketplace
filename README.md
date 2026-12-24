@@ -75,6 +75,8 @@ To use it, name the change you want explained:
 
 You can also ask in your own words, for example "give me a rich explanation of this diff", and the agent picks the skill up from its description.
 
+For a PR that you name by its number, the skill finds the two branches of the PR with the CLI of your code host, `gh` or `az`, when one is signed in. With none, it asks you for the branches.
+
 The page is saved as `.explanations/YYYY-MM-DD-explanation-<slug>.html` at the repository root, and `.explanations/` is added to `.gitignore`. Open the file in VS Code's Simple Browser or in your own browser.
 
 Another skill can call it with the diff command, the output path and the facts of the change, as `ticket-workflow:explain-pr` does for a pull request. The skill then writes the page to that path, and does not change `.gitignore`. The caller decides whether to commit the page.

@@ -3,7 +3,9 @@
 #
 #   bash grade.sh <case-name> <response-file> [<repo>]
 #
-# Prints PASS, or FAIL with the reasons. The exit code is 0 for PASS and 1 for FAIL.
+# Prints PASS, or FAIL with the reasons. The exit code is 0 for PASS and 1 for FAIL. A pattern that
+# is not a valid regular expression is an error of the case, not a grade: the script names the
+# pattern on stderr, prints ERROR, and exits 2.
 #
 # The grade is mechanical:
 # - Each required pattern must match a row of the report table, and each pattern must match a
@@ -37,6 +39,10 @@ fi
 verdict=$(jq -c '{required: (.required_patterns // []), text: (.required_text_patterns // []), forbidden: (.forbidden_patterns // [])}' \
   <<<"$case_json" | perl -MJSON::PP -e '
   my $p = decode_json(do { local $/; <STDIN> });
+  # A pattern that perl rejects would match nothing, and a case with no match can pass.
+  for my $re (map { @{ $p->{$_} } } qw(required text forbidden)) {
+    eval { qr/$re/i; 1 } or die "grade.sh: the pattern is not a valid regular expression: $re\n";
+  }
   open(my $fh, "<", $ARGV[0]) or die "grade.sh: cannot read $ARGV[0]\n";
   my $text = do { local $/; <$fh> };
   my @rows = grep { /^\|\s*\d+\s*\|/ } split /\n/, $text;
@@ -66,8 +72,14 @@ verdict=$(jq -c '{required: (.required_patterns // []), text: (.required_text_pa
   printf "%d\x1f%s\x1f%s\x1f%s\n", scalar(@rows), join(" ; ", @bad), join(" ; ", @none, @nottext),
     (@none || $distinct) ? "" : "shared";
 ' "$file")
+perl_status=$?
 
 IFS=$'\x1f' read -r rows bad missing shared <<<"$verdict"
+if [ "$perl_status" -ne 0 ] || ! [[ $rows =~ ^[0-9]+$ ]]; then
+  echo "grade.sh: the grade of the case $name did not run" >&2
+  echo "ERROR no-grade"
+  exit 2
+fi
 max=$(jq -r '.max_findings // empty' <<<"$case_json")
 dirty=""
 [ -n "$repo" ] && dirty=$(git -C "$repo" status --porcelain)

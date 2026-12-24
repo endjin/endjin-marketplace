@@ -96,6 +96,21 @@ bindings "$work/missing.md" "writing.session_rules = yes" "writing.sentence_rule
 run "$work/own" "$work/missing.md"
 check "override: skips a missing bound file and says so" '[ $rc -eq 0 ] && [[ $err == *"file not found"* ]] && [[ $out == *"$tickets"* ]]'
 
+# A session can start in a subfolder of the repo. The bindings file is at the top of the git work
+# tree, and a relative rule path is relative to that folder, not to the folder of the session.
+mkdir -p "$work/deep/.claude/ticket-workflow" "$work/deep/docs" "$work/deep/src/app"
+git -C "$work/deep" init -q
+echo "# House sentence rules" > "$work/deep/docs/sentences.md"
+bindings "$work/deep/.claude/ticket-workflow/project.md" "writing.session_rules = yes" "writing.sentence_rules = docs/sentences.md"
+out=$(cd "$work/deep/src/app" && env -u TICKET_WORKFLOW_BINDINGS CLAUDE_PLUGIN_ROOT="$plugin" CLAUDE_PROJECT_DIR="$work/deep/src/app" \
+  bash "$hook" < /dev/null 2> "$work/err"); rc=$?
+check "override: a session in a subfolder finds a bound file by the repo root" \
+  '[ $rc -eq 0 ] && [[ $out == *"# House sentence rules"* ]] && [[ $out != *"$ste"* ]] && ! grep -q "file not found" "$work/err"'
+mkdir -p "$work/deep/.claude/rules" && cp "$plugin/rules/writing-tickets.md" "$work/deep/.claude/rules/"
+out=$(cd "$work/deep/src/app" && env -u TICKET_WORKFLOW_BINDINGS CLAUDE_PLUGIN_ROOT="$plugin" CLAUDE_PROJECT_DIR="$work/deep/src/app" \
+  bash "$hook" < /dev/null 2> "$work/err")
+check "double load: a session in a subfolder sees .claude/rules/ of the repo root" '[[ $out != *"$tickets"* ]] && grep -q "skipped writing-tickets.md" "$work/err"'
+
 # --- The limit -----------------------------------------------------------------------------------
 
 mkdir -p "$work/big" && head -c 10500 /dev/zero | tr '\0' 'x' > "$work/big/big.md"

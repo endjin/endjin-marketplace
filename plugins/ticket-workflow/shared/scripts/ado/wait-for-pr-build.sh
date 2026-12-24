@@ -3,7 +3,8 @@
 # ../wait-for-pr-build.sh, whose header gives the arguments and the result lines.
 #
 # The script reads builds only. It uses the Azure CLI sign-in, and reads the ado.organisation_url and
-# ado.project bindings. A failed request does not end the wait: the next poll tries again. When the
+# ado.project bindings. With more than one pipeline, it waits for the newest build of each one, and a
+# failed build wins over a passed one. A failed request does not end the wait: the next poll tries again. When the
 # requests still fail after [queue-wait-seconds], the script prints the error of the last one on
 # stderr, and exits 1 with no result line.
 
@@ -26,13 +27,21 @@ poll="${4:-60}"
 
 org=$(require_binding ado.organisation_url) || exit 2
 project=$(require_binding ado.project) || exit 2
-project="${project// /%20}"
+project=$(jq -rn --arg v "$project" '$v | @uri')
 # The application id of Azure DevOps, which every tenant shares.
 resource="499b84ac-1321-427f-aa17-267ca6975798"
-url="$org/$project/_apis/build/builds?reasonFilter=pullRequest&branchName=refs/pull/$pr/merge&\$top=10&api-version=7.1"
+url="$org/$project/_apis/build/builds?reasonFilter=pullRequest&branchName=refs/pull/$pr/merge&\$top=50&api-version=7.1"
 
-# Prints "<status> <result> <id>" for the newest build queued at or after $since, nothing when
-# there is no such build, and "error" when the request fails. The error message goes to $err.
+# Prints "<status> <result> <id>" for the builds queued at or after $since, nothing when there is
+# no such build, and "error" when the request fails. The error message goes to $err.
+#
+# A pull request can have a build of more than one pipeline. The script takes the newest build of
+# each pipeline, and gives one answer for them all:
+#   - a build is queued or running: its status, and the result "none";
+#   - else a build failed: "completed failed", with the id of that build;
+#   - else a build was cancelled: "completed canceled", with the id of that build;
+#   - else a build passed with issues: "completed partiallySucceeded", with the id of that build;
+#   - else "completed succeeded", with the id of the newest build.
 err=$(mktemp)
 trap 'rm -f "$err"' EXIT
 newest_build() {
@@ -40,9 +49,17 @@ newest_build() {
   out=$(az rest --resource "$resource" --url "$url" -o json 2>"$err") || { echo error; return; }
   jq -r --arg since "$since" '
       [.value[] | select(.queueTime[0:19] >= $since)]
-      | sort_by(.queueTime) | last
-      | select(. != null)
-      | "\(.status) \(.result // "none") \(.id)"' <<<"$out" 2>/dev/null || { echo "the response is not JSON" > "$err"; echo error; }
+      | group_by(.definition.id // 0) | map(sort_by(.queueTime) | last) | sort_by(.queueTime)
+      | if length == 0 then empty
+        else (map(select(.status != "completed")) | last) as $open
+        | if $open != null then "\($open.status) none \($open.id)"
+          else ([.[] | select(.result == "failed")] | last)
+            // ([.[] | select(.result == "canceled")] | last)
+            // ([.[] | select(.result == "partiallySucceeded")] | last)
+            // last
+            | "completed \(.result // "none") \(.id)"
+          end
+        end' <<<"$out" 2>/dev/null || { echo "the response is not JSON" > "$err"; echo error; }
 }
 
 # The time since the script last saw a build that could still produce a result.

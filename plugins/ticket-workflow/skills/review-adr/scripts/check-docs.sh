@@ -21,6 +21,12 @@
 # Each problem is one line: "file:line: ERROR|WARN message". A long sentence is a WARN, because a
 # list item or a quoted title can trip the count. An ADR over its size budget is a WARN, because
 # size only hints at implementation detail. The script exits 1 when it finds an ERROR.
+#
+# A link or a heading inside a fenced code block is an example, so no check reads it. A link target
+# can hold URL escapes, such as %20 for a space: the script decodes them before it looks for the file.
+#
+# Needs git and perl. The script uses no `mapfile`, and it guards each expansion of an array that
+# can be empty, because both stop a bash before 4.4. It is tested on bash 5 only.
 set -uo pipefail
 
 die() { echo "check-docs.sh: $*" >&2; exit 2; }
@@ -69,7 +75,9 @@ if [ -n "$adr_glob" ]; then
     printf "%s\n" "${files[@]}" | grep -qxF "$f" && added+=("$f")
   done < <(git diff --name-only --diff-filter=A "$base...HEAD" -- "$adr_glob")
 fi
-mapfile -t added_any < <(git diff --name-only --diff-filter=A "$base...HEAD" -- "$spec")
+# No mapfile, and no expansion of an empty array without a guard: bash 3.2 has neither.
+added_any=()
+while IFS= read -r f; do added_any+=("$f"); done < <(git diff --name-only --diff-filter=A "$base...HEAD" -- "$spec")
 
 errors=0
 report() { echo "$1: $2 $3"; [ "$2" = "ERROR" ] && errors=$((errors + 1)); }
@@ -78,7 +86,7 @@ report() { echo "$1: $2 $3"; [ "$2" = "ERROR" ] && errors=$((errors + 1)); }
 # the heading: lower case, and spaces become hyphens. Elsewhere, the GitHub rule also removes the
 # punctuation.
 anchors() {
-  WIKI=$wiki perl -ne 'next if /^```/../^```/; if (/^#+\s+(.*?)\s*$/) { $h = lc $1; if ($ENV{WIKI} eq "yes") { $h =~ s/\s+/-/g } else { $h =~ s/[^\w\- ]//g; $h =~ s/ /-/g } print "$h\n" }' "$1"
+  WIKI=$wiki perl -ne 'next if /^```/.../^```/; if (/^#+\s+(.*?)\s*$/) { $h = lc $1; if ($ENV{WIKI} eq "yes") { $h =~ s/\s+/-/g } else { $h =~ s/[^\w\- ]//g; $h =~ s/ /-/g } print "$h\n" }' "$1"
 }
 
 for f in "${files[@]}"; do
@@ -89,7 +97,7 @@ for f in "${files[@]}"; do
     # Headings: letters, digits, spaces and hyphens only.
     while IFS=: read -r n h; do
       report "$f:$n" ERROR "heading has punctuation: $h"
-    done < <(perl -ne 'next if /^```/../^```/; print "$.:$_" if /^#+\s/ && !/^#+\s+[A-Za-z0-9 -]+\s*$/' "$f")
+    done < <(perl -ne 'next if /^```/.../^```/; print "$.:$_" if /^#+\s/ && !/^#+\s+[A-Za-z0-9 -]+\s*$/' "$f")
   fi
 
   # Links and anchors.
@@ -97,16 +105,18 @@ for f in "${files[@]}"; do
   while IFS=$'\t' read -r n target; do
     path=${target%%#*}
     anchor=""; [[ $target == *"#"* ]] && anchor=${target#*#}
+    # Decode the URL escapes of the path: design%20note.md is the file "design note.md".
+    case $path in *%[0-9A-Fa-f][0-9A-Fa-f]*) path=$(perl -e '$_ = shift; s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge; print' "$path") ;; esac
     if [ -z "$path" ]; then dest=$f; else dest="$dir/$path"; fi
     if [ ! -e "$dest" ]; then report "$f:$n" ERROR "link target not found: $target"; continue; fi
     if [ -n "$anchor" ] && [[ $dest == *.md ]] && ! anchors "$dest" | grep -qxF "$anchor"; then
       report "$f:$n" ERROR "anchor not found: $target"
     fi
-  done < <(perl -ne 'next if /^```/../^```/; while (/\]\(([^)\s]+)\)/g) { $t = $1; next if $t =~ m{^(https?:|mailto:)}; print "$.\t$t\n" }' "$f")
+  done < <(perl -ne 'next if /^```/.../^```/; while (/\]\(([^)\s]+)\)/g) { $t = $1; next if $t =~ m{^(https?:|mailto:)}; print "$.\t$t\n" }' "$f")
 
   # Sentence length, for new docs only.
   if [ -n "$sentence_limit" ] && ! { [ -n "$sentence_exempt" ] && under "$f" "$sentence_exempt"; } &&
-    printf '%s\n' "${added_any[@]}" | grep -qxF "$f"; then
+    printf '%s\n' ${added_any[@]+"${added_any[@]}"} | grep -qxF "$f"; then
     LIMIT=$sentence_limit perl -e '
       local $/; my $text = <>; my $line = 1; my @out;
       $text =~ s/^```.*?^```//gms;
@@ -124,7 +134,7 @@ for f in "${files[@]}"; do
 done
 
 # A new ADR: the status line, the sections, a row in the index, and its size.
-for f in "${added[@]}"; do
+for f in ${added[@]+"${added[@]}"}; do
   if [ -n "$adr_status" ]; then
     awk -v s="$adr_status" 'index($0, s) == 1 { found = 1 } END { exit !found }' "$f" || report "$f" ERROR "no $adr_status line"
   fi
@@ -138,7 +148,7 @@ for f in "${added[@]}"; do
   fi
 
   # Size. The budget comes from the level of detail of the project. Code blocks do not count.
-  read -r words spans < <(perl -ne 'next if /^```/../^```/; $w += () = /\S+/g; $c += () = /`[^`]+`/g; END { print $w+0, " ", $c+0, "\n" }' "$f")
+  read -r words spans < <(perl -ne 'next if /^```/.../^```/; $w += () = /\S+/g; $c += () = /`[^`]+`/g; END { print $w+0, " ", $c+0, "\n" }' "$f")
   if [ -n "$max_words" ] && [ "$words" -gt "$max_words" ]; then
     report "$f" WARN "ADR has $words words; the budget is about $(commas "$max_words"), so look for implementation detail"
   fi

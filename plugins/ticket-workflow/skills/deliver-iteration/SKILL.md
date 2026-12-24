@@ -205,7 +205,8 @@ per-ticket loop with these inputs:
 Every session of the run counts towards the width: plan, implement and follow-up sessions alike.
 
 **The build capacity.** When `project.md` binds a **Build capacity**, count the PRs of the run whose
-`<build>` is `inProgress` in the last snapshot. Add one for each session that pushes and that you
+`<build>` is `inProgress` in the last snapshot. On each platform, `inProgress` covers a build that
+runs and a build that waits in the queue. Add one for each session that pushes and that you
 launched after that snapshot, because the snapshot does not show its build yet. The next snapshot
 replaces these reservations. While the count is at the capacity, launch no session that pushes: an
 implement session or a follow-up. Record it as pending work, and launch it at a later check. A plan
@@ -234,6 +235,12 @@ bash "${CLAUDE_PLUGIN_ROOT}/shared/scripts/iteration-snapshot.sh" accept "$RUN_D
 A row that you cannot handle yet, because its chain is busy or the width is full, goes in the ledger
 as pending work. Accept the snapshot anyway, so that the next check does not report it twice.
 
+The words of the table are the words of the snapshot rows: the `<status>` values `active`,
+`completed` and `abandoned`, the `<vote>` values `waiting`, `approved` and `rejected`, and the
+`<build>` values. The header of `shared/scripts/iteration-snapshot.sh` defines each one, and the
+**review signal** section of the adapter says what a person does on the platform to give each
+vote. Tell the user that signal when the first PR of the run is Ready for review.
+
 | Difference | Action |
 | --- | --- |
 | A ticket is `ADDED` | Scope it (step 2) and place it (step 3): a new chain, or the end of the chain that it depends on. Tell the user its place. |
@@ -243,6 +250,8 @@ as pending work. Accept the snapshot anyway, so that the next check does not rep
 | A `show-me` PR is no longer a draft | The user settled the design. If the branch has no diff explanation for the PR, launch `/ticket-workflow:implement-ticket <id> --no-show-me` with the implement override, to run the review and the explanation. When that is `DONE`, continue the chain. |
 | A Ready PR has a `failed` build | Launch a `build` follow-up. After the third fix for one PR, stop and tell the user. A PR into another PR's branch has a build only when the platform builds it. When the PR below has the same failure, fix the PR below only, then launch a `merge-up` follow-up for this PR. |
 | A PR has the vote `waiting` and active threads | The user finished a review. Launch a `threads` follow-up. Then launch a `merge-up` follow-up for each PR above it in the chain, from the bottom up. |
+| The `<thread activity>` of a PR with the vote `waiting` changed | A person added a thread or replied in one, for example with the answer to a question of a session. Launch a `threads` follow-up, as the row above. Do nothing when the time is not later than the end of the last `threads` follow-up of that PR: that session made the change. |
+| A PR has the vote `rejected` | The reviewer rejected the change. Launch nothing for this PR, or for a unit above it in its chain, and tell the user. Continue the chain when the vote changes. Only Azure DevOps has this vote. |
 | A PR is `completed` | Record `merged`. Launch a `restack` follow-up for the PR directly above it in the chain. When the last PR of a chain merges, remove the chain's worktree. |
 | A PR is `abandoned` | Stop its chain, and tell the user. |
 | A PR is `approved` | Nothing. The user merges. |

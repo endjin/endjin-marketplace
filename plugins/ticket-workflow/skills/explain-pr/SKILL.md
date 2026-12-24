@@ -45,6 +45,19 @@ refuse. Warn the user that the code may still change, then continue.
 `/implement-ticket` applies a stricter gate of its own: it skips this skill while the PR is a draft.
 That gate stays there, not here.
 
+**Check the branch now, before you write a file.** The explanation is a commit on the **source
+branch** of the PR, so that the PR holds the page that its comment names. Compare the current
+branch (`git branch --show-current`) with the source branch of the PR:
+
+- **The same branch.** Continue. This is the case when `/implement-ticket` runs the skill.
+- **Another branch**, such as the default branch or the branch of other work. Do not commit there:
+  the PR would not hold the page, and a push could go to the default branch. Tell the user which
+  branch you are on, and ask whether to switch to the source branch of the PR. Switch only when the
+  user agrees and `git status --porcelain` is empty: fetch, `git switch {source branch}`, and bring
+  it up to `origin/{source branch}` with a fast-forward. If the user declines, or the tree is not
+  clean, stop. In a headless session, where nobody can answer, stop and report it.
+- **The source branch is in a fork** that you cannot push to. Stop, and tell the user.
+
 ## 3. Diff the PR's own branches
 
 Take the source branch and the target branch from the PR. Fetch both from `origin`, then diff:
@@ -82,11 +95,11 @@ silent: the page reads as confident and correct. Here `main` means the default b
 
 ## 5. Commit and report
 
-1. **Commit.** Commit the explanation in its own commit. **Commit the
-   file** — never gitignore it, because a gitignored file never reaches the reviewer. Then push.
-2. **Say which branch you committed to.** An explanation of someone else's PR lands on whatever
-   branch you are on, which is rarely the PR's own branch. Tell the user, and ask first if that looks
-   wrong.
+1. **Check the branch again.** `git branch --show-current` must give the source branch of the PR, as
+   step 2 requires. If it does not, stop: never commit the page to another branch.
+2. **Commit and push.** Commit the explanation in its own commit. **Commit the
+   file** — never gitignore it, because a gitignored file never reaches the reviewer. Push to the
+   source branch of the PR, and to no other branch. Tell the user the branch and the commit.
 3. **Comment on the PR** with `comment-pr`, giving the file's repo-relative path:
 
    > A diff explanation for this PR is committed at `{folder}/{filename}`. Open it

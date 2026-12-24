@@ -8,6 +8,7 @@
 # copies the template of the plugin to .claude/ticket-workflow/project.md, then changes it for the
 # variant:
 #   ado           The template as it is: Azure DevOps, with squash merges.
+#   ado-merge     Azure DevOps, with merge commits.
 #   github        GitHub, with squash merges. Only invented names.
 #   github-merge  GitHub, with merge commits.
 #
@@ -23,9 +24,10 @@ github=(-e 's/^platform = .*/platform = github/' -e 's/^ado\.\([a-z_]*\) = .*/ad
 
 case ${1:-} in
   ado) edits=(-e '') ;;
+  ado-merge) edits=(-e 's/^branch.merge_method = .*/branch.merge_method = merge/') ;;
   github) edits=("${github[@]}") ;;
   github-merge) edits=("${github[@]}" -e 's/^branch.merge_method = .*/branch.merge_method = merge/') ;;
-  *) echo "make-repo.sh: unknown variant '${1:-}'. Use ado, github or github-merge." >&2; exit 2 ;;
+  *) echo "make-repo.sh: unknown variant '${1:-}'. Use ado, ado-merge, github or github-merge." >&2; exit 2 ;;
 esac
 
 mkdir -p .claude/ticket-workflow

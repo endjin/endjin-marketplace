@@ -7,7 +7,9 @@ project, the repo and the repository id come from `project.md`.
 ## Access
 
 - **The MCP server is `azure-devops`.** Call its tools by their fully qualified names, such as
-  `azure-devops:wit_work_item`.
+  `azure-devops:wit_work_item`. It is the server of Microsoft, the npm package `@azure-devops/mcp`,
+  under that name in the MCP configuration. This file uses the tool names of version 2.9.0, where
+  one tool takes an `action`. An older version has one tool for each action, with other names.
 - **The remote is Azure DevOps, not GitHub.** Do not use `gh`. Do not use the GitHub posting options
   of a review skill. Post its findings with `comment-pr`.
 - **A script cannot call the MCP server.** The scripts in `scripts/ado/` read Azure DevOps through
@@ -292,6 +294,7 @@ check these on the first run:
 `refs/heads/{target}`, and the work item linked through `workItems`.
 
 - **A PR description holds at most 4000 characters.** Put any overflow in a comment thread.
+- **The target is `refs/heads/{target}`.** A skill gives the branch name only.
 
 ### `update-pr`
 
@@ -318,7 +321,8 @@ GET {organisation url}/{project}/_apis/git/repositories/{repo}/pullRequests/{id}
 ```
 
 A thread is open when its `status` is `active`. Ignore a thread with `isDeleted` set, and a thread
-whose first comment has the `commentType` `system`.
+whose first comment has the `commentType` `system`. The call gives every thread, with each comment
+of the thread in `comments`, so it needs no second page.
 
 ### `reply-pr-thread`
 
@@ -328,6 +332,21 @@ whose first comment has the `commentType` `system`.
 
 `azure-devops:repo_pull_request_thread_write`, `action: "update_status"`, with `status: "Fixed"` or
 `status: "WontFix"`. The status records the reason, so no reply is needed for it.
+
+### The review signal
+
+An unattended run reads the **vote** of a pull request to know that a person finished a review.
+`scripts/ado/iteration-snapshot.sh` gives it from the votes of the reviewers:
+
+| Vote of a reviewer | `<vote>` of the snapshot |
+| --- | --- |
+| **Rejected** (-10) | `rejected` |
+| **Waiting for the author** (-5) | `waiting` |
+| **Approved** (10) or **Approved with suggestions** (5) | `approved` |
+| No vote | `none` |
+
+The creator of a pull request can vote on it. So a person who reviews the pull requests of their
+own run sets **Waiting for the author** when the review is complete.
 
 ### Stack upkeep
 
@@ -352,7 +371,12 @@ The `stacked-prs` skill reads this section after each merge of a PR of a stack.
 
 Run [`scripts/wait-for-pr-build.sh`](scripts/wait-for-pr-build.sh), which runs
 [`scripts/ado/wait-for-pr-build.sh`](scripts/ado/wait-for-pr-build.sh). Its header gives the arguments
-and the result lines. A build of a pull request runs on `refs/pull/{pr}/merge`.
+and the result lines. A build of a pull request runs on `refs/pull/{pr}/merge`. The build id of a
+result line is the id of one build.
+
+- **A pull request can have a build of more than one pipeline**, when the branch policy has more
+  than one build validation. The script waits for the newest build of each pipeline. A failed build
+  wins over a passed one, and its id is the id of the result line.
 
 ### `get-build`
 

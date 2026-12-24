@@ -91,10 +91,10 @@ run. A platform has only some of these facts: the adapter lists the operations t
 | --- | --- |
 | `get-pr` | Reads one pull request: its title, its source and target branches, its draft state, its author and the work items that it links. |
 | `list-branch-prs` | Lists the active pull requests whose source is a branch. |
-| `open-pr` | Opens a pull request from a branch to a target branch, as a draft or ready, and links its work item. |
+| `open-pr` | Opens a pull request from a branch to a target branch, as a draft or ready, and links its work item. The target is a branch name, and the adapter gives the form that the platform takes. The adapter also gives the most characters of a description. |
 | `update-pr` | Changes the draft state or the target branch of a pull request. |
 | `comment-pr` | Adds a comment thread to a pull request. The thread can anchor to one line of one file. On some platforms, the thread can be resolved when it is created. |
-| `list-pr-threads` | Reads the comment threads of a pull request, and whether each thread is open or resolved. |
+| `list-pr-threads` | Reads every comment thread of a pull request, with each comment of the thread, and whether the thread is open or resolved. A pull request with many threads needs more than one call: the adapter says how to read them all. |
 | `reply-pr-thread` | Adds a reply to a comment thread. |
 | `resolve-pr-thread` | Resolves a comment thread as fixed or as won't fix. When the platform records no reason, a reply first gives it. |
 

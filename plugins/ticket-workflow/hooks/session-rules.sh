@@ -7,7 +7,8 @@
 #   - the bindings file is missing;
 #   - writing.session_rules is not `yes`.
 # For each rule, the bound file (writing.sentence_rules, writing.ticket_register) replaces the
-# default in rules/ of the plugin. A relative path is relative to the repo root. The hook skips a
+# default in rules/ of the plugin. A relative path is relative to the repo root: the folder that
+# holds .claude/ticket-workflow/project.md, even when the session starts in a subfolder. The hook skips a
 # rule that Claude Code loads already: a file in .claude/rules/ of the repo or a subfolder, or a default file whose
 # name is in .claude/rules/. It also skips a missing file, and a file that would take the output
 # over the limit of one hook output, 10,000 characters. It reports each skipped file on stderr.
@@ -24,6 +25,9 @@ BINDINGS_CALLER=session-rules.sh
 
 bindings=$(bindings_file)
 [ -f "$bindings" ] || exit 0
+# The repo root is the folder that holds the bindings file. CLAUDE_PROJECT_DIR is the folder where
+# the session started, which can be a subfolder of the repo.
+case $bindings in */"$BINDINGS_PATH") repo=${bindings%/"$BINDINGS_PATH"} ;; esac
 [ "$(binding writing.session_rules 2> /dev/null)" = "yes" ] || exit 0
 
 note() { echo "session-rules.sh: $*" >&2; }

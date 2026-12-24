@@ -18,7 +18,9 @@
 #   {{APP_STOP}}         build.app_stop     optional; its section is removed when empty
 #
 # The script exits non-zero, and writes no output file, when an input or a
-# required binding is missing, or a placeholder survives the substitution.
+# required binding is missing, or a placeholder of the template survives the
+# substitution. A value can hold {{...}} itself, such as a command with a Go
+# template: the script checks the placeholders before it fills the values.
 set -euo pipefail
 
 die() { echo "build-override.sh: $*" >&2; exit 2; }
@@ -67,6 +69,12 @@ keep_block ADR-BLOCK "${ADR_PATH:-}"
 keep_block APP-START-BLOCK "$app_start"
 keep_block APP-STOP-BLOCK "$app_stop"
 
+# Check the template before the values go in: a value can hold {{...}} of its own.
+known='TICKET|N|TOTAL|PARENT|BASE_BRANCH|ADR_PATH|ADR_TICKET|DEFAULT_BRANCH|WORKTREE_FOLDER|APP_START|APP_STOP'
+if left=$(printf '%s\n' "$text" | sed -E "s/\{\{($known)\}\}//g" | grep -n '{{[A-Z_]*}}'); then
+  die "placeholders that the script does not fill are in the $kind override:"$'\n'"$left"
+fi
+
 text=$(printf '%s\n' "$text" | sed \
   -e "s|{{TICKET}}|$(esc "$TICKET")|g" \
   -e "s|{{N}}|$(esc "$N")|g" \
@@ -79,10 +87,6 @@ text=$(printf '%s\n' "$text" | sed \
   -e "s|{{WORKTREE_FOLDER}}|$(esc "$worktree_folder")|g" \
   -e "s|{{APP_START}}|$(esc "$app_start")|g" \
   -e "s|{{APP_STOP}}|$(esc "$app_stop")|g")
-
-if left=$(printf '%s\n' "$text" | grep -n '{{[A-Z_]*}}'); then
-  die "placeholders survived in the $kind override:"$'\n'"$left"
-fi
 
 printf '%s\n' "$text" > "$out"
 echo "Wrote $out"

@@ -20,11 +20,20 @@
 # The rows are tab-separated, and the same on every platform:
 #
 #   ticket  <id>  <type>  <state>  <board column>  <column done>  <tags>  <parent id>  <rev>  <comment count>  <title>
-#   pr      <id>  <status>  <draft>  <source branch>  <target branch>  <vote>  <merge status>  <active threads>  <build>  <ticket id>
+#   pr      <id>  <status>  <draft>  <source branch>  <target branch>  <vote>  <merge status>  <active threads>  <thread activity>  <build>  <ticket id>
 #
-# <vote> is one of none, approved, waiting or rejected. <build> is the result of the newest build of
-# the pull request, its status when it has not finished, or none. A pull request belongs to a ticket
-# when its source branch is <prefix>/<id>-..., with a prefix of the branch.prefixes binding.
+# <status> is one of active, completed (merged) or abandoned (closed with no merge).
+# <vote> is one of none, approved, waiting or rejected. waiting means that a reviewer finished a
+# review and waits for the author. The header of each <platform>/iteration-snapshot.sh says what
+# gives each vote on that platform. GitHub has no rejected vote.
+# <active threads> is the count of the review threads that are open, or - for a pull request that
+# is not active. <thread activity> is the time of the last change in those threads, or -. It
+# changes when a person adds a thread, or replies in one, so the row changes too.
+# <build> is one of inProgress (a build is queued or running), succeeded, partiallySucceeded,
+# failed, canceled or none. With more than one build, a failed build wins over a passed one.
+# A pull request belongs to a ticket when its source branch is <prefix>/<id>-..., with a prefix of
+# the branch.prefixes binding. A ticket has a row only when its type is in the types.unit_of_work
+# or types.sub_item binding.
 #
 # This script is the entry point for every platform. It reads the `platform` binding, and runs
 # <platform>/iteration-snapshot.sh beside it, which prints the rows. The script only reads.

@@ -9,17 +9,33 @@ edit in the consuming repo, such as a new key in `.claude/ticket-workflow/projec
 
 ## 2026-12-23
 
-This entry holds each change since 0.1.0. From this date, the plugin has no version number.
+This entry is the first release of the plugin in the endjin marketplace. It holds each change since
+0.1.0, which was the version in the repository that the plugin came from. From this date, the plugin
+has no version number.
+
+The plugin has no `explain-diff-html` skill. The part of `explain-pr` that writes the page is the
+`explain-diff-html` skill of the `code-review-tools` plugin, which Claude Code installs with this
+one. [The changelog of `code-review-tools`](../code-review-tools/CHANGELOG.md) lists the changes to
+that skill.
 
 ### Added
 
 - One entry script for the offline tests, `tests/run-all.sh`. It runs each `run-tests.sh` under the
   plugin, even after a failure, and gives one line for each suite. A new suite runs with no other
   change. `tests/run-all/` tests the script. A consuming repo needs no change.
-- The `explain-diff-html` skill: the part of `explain-pr` that writes the page, with `shell.html`. It
-  reads no binding and makes no call to the platform, so it explains any code change: a PR, a branch
-  or local changes. It is adapted from `code-review-tools:explain-diff-html` (MIT), and is written to
-  replace it when the plugin moves to the marketplace. A consuming repo needs no change.
+- A **review signal** section in each adapter. It says what a person does on the platform to tell an
+  unattended run that a review is complete. On GitHub, the author of a pull request cannot request
+  changes on it, so a person who reviews the pull requests of their own run submits a review with
+  **Comment** and a summary. The GitHub snapshot gives the vote `waiting` for it.
+- A `<thread activity>` column in each pull request row of the iteration snapshot: the time of the
+  last change in the open review threads. A reply in a thread now changes the row, so
+  `deliver-iteration` sees the answer of the user to a question of a session. See **Action**.
+- A row for the vote `rejected` in the check of `deliver-iteration`: the chain stops, and the run
+  tells the user. Only Azure DevOps has this vote.
+- The README states what the plugin needs: `perl`, bash 4.4 or later, `gh` 2.94.0 or later, and the
+  `@azure-devops/mcp` server at version 2.9.0 or later. It lists the arguments of each command, the
+  marks that the skills leave on a ticket, the differences between the platforms, and the risks,
+  the limits and the cost of an unattended run.
 - Eval cases for the two paths of `code-reviewer`: `code-faults`, where the skill runs, and
   `code-faults-no-skill`, where the bound skill does not exist. A case can now give `allowed_tools`
   for the headless session, and `required_text_patterns` for a line outside the table.
@@ -63,7 +79,8 @@ This entry holds each change since 0.1.0. From this date, the plugin has no vers
   merge methods of a GitHub repo, and verifies it.
 - A **Stack upkeep** section in each adapter. It maps each merge method, and says whether the
   platform retargets the PR above after a merge.
-- GitHub cases in the evals of `stacked-prs`. Each case names the bindings that it runs against.
+- GitHub cases in the evals of `stacked-prs`, and an Azure DevOps case for a merge commit. Each case
+  names the bindings that it runs against.
 - The `setup` skill, `/ticket-workflow:setup`. It writes `.claude/ticket-workflow/project.md` from
   the repo and from the Azure DevOps project, verifies each binding with one read call, and copies
   the scoped writing rules into `.claude/rules/ticket-workflow/`. A second run changes a value only
@@ -73,11 +90,36 @@ This entry holds each change since 0.1.0. From this date, the plugin has no vers
 
 ### Fixed
 
-- `explain-diff-html` now writes the page with the Write tool, in one call, and not with a script or
-  a shell pipeline. A session could refuse the commands that assemble the page, or have no
-  `python3`, and then it wrote no page. For a branch, it now diffs against the remote branch of the
-  target, such as `origin/main`, not a local `main` that can be stale. A consuming repo needs no
-  change.
+- The Azure DevOps wait for a PR build, and the Azure DevOps snapshot, look at the newest build of
+  each pipeline of the pull request. Before, they took the one newest build, so a build that passed
+  hid a failed build of another pipeline.
+- The Azure DevOps snapshot gives `inProgress` for a build that waits in the queue. Before, it gave
+  `notStarted`, and `deliver-iteration` did not count the build towards the **Build capacity**. It
+  reads the builds of each active pull request, not the newest 200 builds of the project.
+- The Azure DevOps snapshot reads the child iterations of the iteration path, as
+  `list-iteration-items` does, and drops a child work item whose type is in no role, as the GitHub
+  snapshot does. The scripts encode the project and the repo in each URL.
+- The GitHub wait for a PR build prints `succeeded` only when two reads in a row give the same
+  checks, all passed. Before, a read between the end of one job and the start of the next gave an
+  early `succeeded`.
+- The GitHub snapshot gives a vote when the target branch has no review rule, and does not count the
+  thread of a review that is not submitted yet.
+- The GitHub adapter: `list-pr-threads` reads every page of the threads, and each comment of a
+  thread. Before, it read the first 100 threads and the first comment of each, so a follow-up
+  session did not see a reply. The comment `Related to #n.` of `link-items` passes the resolved test.
+  `open-pr` gives the limit of a description.
+- `check-docs.sh` reads no link, anchor or heading of a fenced code block. Before, it read them all,
+  and an example in a block failed the review. It decodes the URL escapes of a link target, such as
+  `%20`. It no longer uses `mapfile`.
+- The grade of a reviewer eval is an error when a pattern of the case is not a valid regular
+  expression. Before, the grade was `PASS`.
+- The `SessionStart` hook finds a bound rule file from the repo root when the session starts in a
+  subfolder. Before, it skipped the rule.
+- `build-override.sh` keeps `{{...}}` in a bound command, such as a Go template. Before, it failed.
+- The per-ticket loop sets `TICKET` before the command that names the override file. Before, the
+  file could get the name `-overrides-plan.txt`.
+- The override prompts name no platform: the target of a pull request is a branch name, and a thread
+  is resolved as won't fix.
 - The iteration snapshot runs with the jq of the GitHub runner. It split the ids into chunks with
   `_nwise`, an undocumented function that this jq does not define.
 - The GitHub adapter: `comment-pr` and `reply-pr-thread` read the body from the file with `-F`. With
@@ -94,16 +136,22 @@ This entry holds each change since 0.1.0. From this date, the plugin has no vers
 
 - The plugin moved to the endjin marketplace, `endjin/endjin-marketplace`, as `ticket-workflow@endjin`.
   `homepage` and `repository` in `plugin.json` point at the marketplace. See **Action**.
-- `explain-diff-html` moved to the `code-review-tools` plugin of the marketplace, and replaced the
-  skill there. `explain-pr` now runs `code-review-tools:explain-diff-html`. `ticket-workflow` depends
-  on `code-review-tools`, so Claude Code installs both. A consuming repo needs no change.
+- `explain-pr` now runs the `explain-diff-html` skill of the `code-review-tools` plugin of the
+  marketplace to write the page. Before, `explain-pr` wrote the page itself, from its `authoring.md`.
+  `ticket-workflow` depends on `code-review-tools`, so Claude Code installs both. A consuming repo
+  needs no change.
+- `explain-pr` commits the page only to the source branch of the pull request. On another branch, it
+  asks before it switches, and it stops in a headless session. Before, it committed to the current
+  branch, which could be the default branch.
+- `setup-run.sh` makes its run folder readable by the user only, and refuses a folder at that path
+  that another user made.
 - The plugin has no `version` in `plugin.json` now. Claude Code uses the git commit as the version,
   so each commit to `main` is an update. The changelog lists the changes by date, not by version.
   `plugin.json` also gives `"license": "MIT"` and the author URL. A consuming repo needs no change.
 - `README.md` and `CHANGELOG.md` of the plugin are now in `plugins/ticket-workflow/`, so that they
   move with the plugin. The plugin README states that the plugin needs Claude Code. The root README
   now describes only this repository.
-- The evals of `stacked-prs` now run with `claude plugin eval`. The seven cases are in
+- The evals of `stacked-prs` now run with `claude plugin eval`. The eight cases are in
   `evals/stacked-prs/`, each with a scaffold that makes its scratch repo. `skills/stacked-prs/evals/run-evals.sh` and
   `cases.json` are removed. The warn patterns are removed, because a grader of `plugin eval` has no
   warn level, and they did not change the grade. The cause pattern of `wrong-diff-symptom` now also
@@ -112,8 +160,7 @@ This entry holds each change since 0.1.0. From this date, the plugin has no vers
 - The CI workflow and the README run the offline tests with `tests/run-all.sh`, in place of a list
   of the suites.
 - `explain-pr` is now a wrapper. It resolves the PR, picks the diff, the path and the facts from the
-  bindings, runs `explain-diff-html`, then commits the page and comments on the PR. `authoring.md` is
-  now the `SKILL.md` of `explain-diff-html`.
+  bindings, runs `code-review-tools:explain-diff-html`, then commits the page and comments on the PR.
 - `review-adr` launches the reviewer agents for the fact check, the consistency check and the
   decision review, and gives each one only the facts of the run. It now reads the work items and
   the draft documents of other branches itself, because the agents cannot run `git` or read the
@@ -169,6 +216,13 @@ This entry holds each change since 0.1.0. From this date, the plugin has no vers
 
 ### Action
 
+- Check the versions: `gh` 2.94.0 or later on GitHub, and `@azure-devops/mcp` 2.9.0 or later on
+  Azure DevOps. [What you need](README.md#what-you-need) gives the full list.
+- A `deliver-iteration` run that started before this update: its first check prints each pull request
+  row as `CHANGED`, because the row has a new column. Read the rows as usual. No edit is needed.
+- On GitHub, to tell a `deliver-iteration` run that your review of a pull request is complete, submit
+  the review with **Request changes**, or, on a pull request that your own sign-in opened, with
+  **Comment** and a summary that is not empty.
 - Install the plugin from the endjin marketplace. Remove the marketplace `ticket-workflow-dev`, then
   run `/plugin marketplace add endjin/endjin-marketplace` and
   `/plugin install ticket-workflow@endjin --scope project`. In `.claude/settings.json` of the repo,

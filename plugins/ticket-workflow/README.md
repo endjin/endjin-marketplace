@@ -21,15 +21,23 @@ requests.
 ## What you need
 
 - Claude Code, with plugin support. The plugin was tested on version 2.1.339.
-- `git`, `bash`, `jq` and `awk`.
+- Access to the Opus and the Sonnet models. The plan sessions and three of the reviewer agents run
+  on Opus, as [Reviewer agents](#reviewer-agents) and [Unattended runs](#unattended-runs) describe.
+- `git`, `jq`, `awk`, `sed` and `perl`. `review-adr` runs `check-docs.sh`, which needs `perl`.
+- `bash` 4.4 or later. The scripts are tested on bash 5. macOS has bash 3.2 at `/bin/bash`: install
+  a newer bash, for example with Homebrew, and put it first on the `PATH`.
 - The `code-review-tools` plugin of this marketplace. `explain-pr` runs its `explain-diff-html` skill.
   Claude Code installs it with this plugin, as a dependency.
 - For Azure DevOps:
   - the Azure CLI, signed in with `az login`, because the scripts call `az rest`;
-  - an MCP server named `azure-devops`, because the skills read and write work items and pull
-    requests through it.
+  - the Azure DevOps MCP server of Microsoft, the npm package `@azure-devops/mcp`, version 2.9.0 or
+    later, under the name `azure-devops` in your MCP configuration. The skills read and write work
+    items and pull requests through it. The adapter uses the tool names of that version, such as
+    `wit_work_item` with an `action`. An older version has other tool names, and does not work.
 - For GitHub:
-  - the GitHub CLI, `gh`, signed in with `gh auth login`, because the skills and the scripts call it;
+  - the GitHub CLI, `gh`, version 2.94.0 or later, signed in with `gh auth login`, because the
+    skills and the scripts call it. That version added `--type`, `--parent` and `--add-blocked-by`
+    to `gh issue`. Check yours with `gh --version`: the package of a Linux distribution can be older;
   - the `project` scope, with `gh auth refresh -s project`, when the board or the iterations are in a
     GitHub Project. The issues, the milestones and the pull requests need only the `repo` scope.
 
@@ -101,21 +109,86 @@ that names the binding that it needs.
 
 ## The skills
 
-| Command | Purpose |
+Each command has the prefix `/ticket-workflow:`. An argument in `<>` is required, and one in `[]`
+is optional.
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `plan-ticket` | `<work-item-id>` | Refines a work item and writes a reviewed implementation plan onto it. |
+| `implement-ticket` | `<work-item-id>... [--worktree] [--show-me \| --no-show-me]` | Implements a planned work item, and raises and reviews its pull request. Several ids give a stack. |
+| `deliver-ticket` | `<work-item-id> [--stop-after-plan] [--worktree] [--show-me \| --no-show-me]` | Runs `plan-ticket` and then `implement-ticket` in one session. |
+| `implement-batch` | `<parent-id \| work-item-id... \| description> [--worktree] [--skip-planning]` | Plans and implements the children of a work item in headless sessions, as a stack of branches. |
+| `deliver-iteration` | `[iteration name or path] [--width <n>] [--stop]` | Runs the tickets of an iteration as parallel stacks, until the work merges. |
+| `ready-for-dev` | `[iteration-path]` | Moves the unblocked stories of an iteration to the ready column. |
+| `stacked-prs` | None. Say which pull request merged. | Keeps a stack of pull requests correct as each one merges. |
+| `review-adr` | `<base-ref> [--round N]` | Reviews a documentation-only change, such as an ADR, against a base such as `origin/main`. |
+| `explain-pr` | `[pr-number]` | Writes the HTML diff explanation of a pull request, with `code-review-tools:explain-diff-html`, and commits it to the branch of the pull request. |
+| `setup` | `[team \| project]` | Writes and verifies the bindings file of the repo, and copies the scoped writing rules. The argument is a team on Azure DevOps, and a Project as `<owner>/<number>` on GitHub. |
+
+| Option | Effect |
 | --- | --- |
-| `/ticket-workflow:plan-ticket` | Refines a work item and writes a reviewed implementation plan onto it. |
-| `/ticket-workflow:implement-ticket` | Implements a planned work item, and raises and reviews its pull request. |
-| `/ticket-workflow:deliver-ticket` | Runs `plan-ticket` and then `implement-ticket` in one session. |
-| `/ticket-workflow:implement-batch` | Plans and implements the children of a work item in headless sessions, as a stack of branches. |
-| `/ticket-workflow:deliver-iteration` | Runs the tickets of an iteration as parallel stacks, until the work merges. |
-| `/ticket-workflow:ready-for-dev` | Moves the unblocked stories of an iteration to the ready column. |
-| `/ticket-workflow:stacked-prs` | Keeps a stack of pull requests correct as each one merges. |
-| `/ticket-workflow:review-adr` | Reviews a documentation-only change, such as an ADR. |
-| `/ticket-workflow:explain-pr` | Writes the HTML diff explanation of a pull request, with `code-review-tools:explain-diff-html`. |
-| `/ticket-workflow:setup` | Writes and verifies the bindings file of the repo, and copies the scoped writing rules. |
+| `--worktree` | Does the work in a new git worktree, in the worktree folder of `project.md`, and not in your checkout. |
+| `--show-me` | Stops after the implementation, with a draft pull request, so that you can try the work before the review. It overrides the checkpoint line of the plan. |
+| `--no-show-me` | Does not stop there. Use it also to continue after a show-me stop. |
+| `--stop-after-plan` | Stops `deliver-ticket` after the plan, before any code. |
+| `--skip-planning` | Starts no plan session in `implement-batch`. Each ticket must have a plan already. |
+| `--width <n>` | Sets how many chains of `deliver-iteration` work at the same time. The default is the **Parallel chains** binding. |
+| `--stop` | Ends the `deliver-iteration` run of the iteration. It starts nothing. |
+| `--round N` | Gives the round of a `review-adr` review. `implement-ticket` sets it. |
+
+With no iteration, `deliver-iteration` and `ready-for-dev` use the current iteration. With no
+number, `explain-pr` uses the pull request of the current branch.
 
 Each skill writes to a work item or a pull request only for the item that you name when you run it.
 No skill merges, approves or abandons a pull request.
+
+## What you see on a ticket
+
+The skills leave these marks on a work item and on a pull request. A person reads them, and the
+next skill reads them too, so do not change their form.
+[`shared/conventions.md`](shared/conventions.md) gives the exact rules.
+
+| Mark | Where | Meaning |
+| --- | --- | --- |
+| `**Implementation model:**` line | The first line of the plan. | The model that implements the ticket: Opus or Sonnet, with the reason. |
+| `**Checkpoint:**` line | The second line of the plan. | `show-me` or `none`: whether `implement-ticket` stops with a draft pull request so that you can try the work. |
+| The decision brief | Under the heading `Decisions`, at the top of the plan. | The design choices that you would want to make, each with the answer that you gave or the default that the planner took. |
+| `Review round N: OPEN` or `RESOLVED` comment | A comment on the work item, one for each round of the plan review. The skill edits it in place. | The findings of the round, with the resolution of each. `OPEN` means that a finding needs a decision. |
+| `needs-review` tag | The work item. A label on GitHub. | The plan has a finding that is not resolved. `implement-ticket` refuses the ticket. To continue, fill the open cell, set the first line to `RESOLVED` and remove the tag, or run `plan-ticket` again. |
+| `Planning notes` comment | One comment on the work item. | The history of the plan that the plan itself does not need. |
+| Comment threads | The pull request. | The findings of the code review. A fixed finding has the fix and is resolved. |
+| Diff explanation comment | The pull request. | The path of the HTML explanation that `explain-pr` committed to the branch. |
+
+A comment on a work item that is not one of these marks counts as a concern that nobody resolved,
+and `implement-ticket` stops on it. Start the first line with `Resolved` or `Reviewed` when a
+comment needs no action.
+
+## Azure DevOps and GitHub
+
+The skills are the same on each platform. The adapter of the platform,
+[`shared/platform-ado.md`](shared/platform-ado.md) or
+[`shared/platform-github.md`](shared/platform-github.md), maps each operation. These are the
+differences that you see:
+
+| | Azure DevOps | GitHub |
+| --- | --- | --- |
+| Access | The `azure-devops` MCP server for the skills, and `az rest` for the scripts. | `gh` for both. |
+| A work item | A work item, with one field for the plan and one for the acceptance criteria. | An issue. The plan and the criteria are marked sections of the issue body. |
+| The work-item roles | The backlog levels of the process. | The issue types, the labels or a field of a Project, as `github.roles` says. |
+| An iteration | An iteration path. A parent path includes its child iterations. | A milestone, or an iteration of a Project field, as `github.iteration` says. |
+| The board | The columns of the board of the team. A column can have a Done half. | The status field of a Project, when `github.project` names one. With none, there is no board, and `ready-for-dev` has no column to move to. |
+| A related link | A link of the work item. | A comment `Related to #n.` on each issue. |
+| A resolved PR thread | The status records the reason: fixed or won't fix. | A reply gives the reason, then the thread is resolved. |
+| The PR description | 4,000 characters at most. | 65,536 characters at most. |
+| The build of a PR | The newest build of each pipeline of the branch policy. It can end as `partiallySucceeded`. | The checks of the head commit. |
+| "I finished my review" in an unattended run | The vote **Waiting for the author**. The creator of a PR can vote on it. | **Request changes**. On a PR that your own sign-in opened, GitHub does not allow it: submit the review with **Comment** and a summary that is not empty. |
+| "I reject this change" | The vote **Rejected** stops the chain. | No such vote. Close the PR. |
+| After a merge in a stack | You retarget the PR above. | GitHub retargets the PR above when the merged branch is deleted. |
+| The wiki rules | Apply when `docs.wiki` is `yes`. | None. GitHub has no code wiki. |
+| What `setup` verifies | Each binding, with the done states and the split column. It cannot read the merge types that the branch policy allows. | Each binding, with the merge method of the repo. An issue has no done state other than Closed, and a Project column has no Done half. |
+
+The tests of the scripts run against recorded answers of each platform, not against a live
+project. Read the first unattended run on a new project with care.
 
 ## Reviewer agents
 
@@ -152,6 +225,51 @@ agent files, so change a model in the plugin, with a line in the changelog.
 (`claude -p`). Each session loads the plugin from the copy that the run uses, with `--plugin-dir`, so
 every session runs the same version of the skills. A headless session runs with
 `--permission-mode bypassPermissions`, because nobody can answer a permission prompt.
+
+> **Warning: a headless session runs every command with no permission prompt, and it reads text
+> that other people wrote.** The session reads the description and the comments of each work item,
+> and the threads of each pull request. A person who can write there can try to give the session
+> instructions: a prompt injection. With `bypassPermissions`, nothing stops a command that such
+> text causes. On a public GitHub repo, anybody can write an issue or a comment.
+>
+> - Run the unattended skills in a container, a dev container or a sandbox that holds only what the
+>   run needs: no other repos, and no credentials beyond the sign-in of the platform.
+> - Run them only on work items and pull requests whose authors you trust. Do not run them on a
+>   public repo that takes issues or comments from anybody.
+> - Give the sign-in of the run the least access that the work needs. A session can do whatever that
+>   sign-in can do.
+>
+> `plan-ticket`, `implement-ticket` and `deliver-ticket` run in your own session, with your
+> permission mode. This warning is about `implement-batch` and `deliver-iteration`.
+
+**The limits of a run.**
+
+- **The session that started the run must stay alive.** It is the orchestrator. Each headless
+  session wakes it when it exits. If the machine sleeps or the session ends, the run pauses. Run
+  the command again to adopt the run.
+- **`deliver-iteration` also checks on a timer**, every 30 minutes. The timer lives only in that
+  session, fires only while the session is idle, and expires after 30 days. A missed timer does not
+  fire later.
+- **The sign-in of the platform can expire** during a long run. The run then stops launching
+  sessions, and tells you.
+- **A run signals nothing to you outside the session.** Read `status.md` in the run directory, or
+  the session, to see what each ticket needs from you.
+
+**Where a run writes.**
+
+| What | Where |
+| --- | --- |
+| The run directory: the ledger `state.md`, `status.md` for `deliver-iteration`, the override prompts and one log for each session. | `batch-<run-id>/` or `iteration-<name>/` under the `folders.run` binding. With none, under `~/.claude/ticket-runs/`. It is outside the repo. |
+| The worktrees: one for each chain of `deliver-iteration`, and one for `implement-batch --worktree`. | Under the `folders.worktree` binding. With none, in a `worktrees` folder beside the repo. |
+| The branches and the pull requests. | The platform. A run never merges, and it leaves them when it stops. |
+
+**What a run costs.** Each ticket is at least two sessions: a plan session on Opus, and an
+implement session on the model of the **Implementation model** line of the plan, Opus or Sonnet.
+Each plan review and each round of the code review also runs a reviewer agent on Opus.
+`deliver-iteration` adds a follow-up session for each failed build, each review that you finish and
+each merge in a stack. The **Parallel chains** binding and `--width` set how many sessions run at
+the same time, and thus how fast the run spends. Start with one small ticket to see the cost on
+your project.
 
 ## Writing rules
 
@@ -233,6 +351,9 @@ Check the manifest, and run the offline tests:
 claude plugin validate plugins/ticket-workflow
 bash plugins/ticket-workflow/tests/run-all.sh
 ```
+
+The offline tests need `jq`, `perl` and GNU `grep`. The evals of the reviewer agents also need
+`timeout`, of GNU coreutils.
 
 `run-all.sh` runs each file named `run-tests.sh` under `plugins/ticket-workflow/`, and gives one line
 for each suite at the end. A new suite runs with no change to the script or to CI. To run one suite,

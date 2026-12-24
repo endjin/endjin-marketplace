@@ -72,10 +72,16 @@ Each session gets an override prompt from a template in this folder:
 Build the files with the script. Do not substitute the placeholders by hand:
 
 ```bash
-TICKET=<id> N=<position> TOTAL=<count> PARENT=<parent-id or "none"> BASE_BRANCH=<branch> \
+export TICKET=<id>
+N=<position> TOTAL=<count> PARENT=<parent-id or "none"> BASE_BRANCH=<branch> \
 ADR_PATH=<path or empty> ADR_TICKET=<id or empty> \
   bash "<plugin root>/shared/scripts/build-override.sh" plan "$RUN_DIR/$TICKET-overrides-plan.txt"
 ```
+
+Set `TICKET` on a line of its own, before the command. The shell expands `$TICKET` in the file name
+before the command runs, so an assignment on the command line itself gives the file the name
+`-overrides-plan.txt`. A shell keeps no variable from one tool call to the next: set `TICKET`,
+`RUN_DIR` and `WORK_DIR` again in each call that uses them.
 
 Use `implement` in place of `plan` for the implement override. Leave `ADR_PATH` and `ADR_TICKET`
 empty when the ticket has **no dependency on an in-run ADR**, and the script removes the ADR

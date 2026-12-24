@@ -7,6 +7,11 @@ the repo, the source of the roles, the iterations and the Project.
 The documentation was read on 2026-12-10, with `gh` 2.106.1. The **Reference** of each operation
 names the page of the `gh` manual or of the GitHub API that gives the command.
 
+**The adapter needs `gh` 2.94.0 or later.** That release added the issue type, the sub-issues and
+the blocked-by relationship to `gh issue`: `--type`, `--parent` and `--add-blocked-by`. An older
+`gh` fails on `create-sub-item` and `link-items` with `unknown flag`. `gh --version` gives the
+version.
+
 ## Access
 
 - **Use the GitHub CLI, `gh`.** Sign in with `gh auth login`. Each command below takes the repo of
@@ -273,7 +278,12 @@ comments](https://docs.github.com/en/rest/issues/comments).
 ### Comments that the platform adds
 
 GitHub adds no comment to an issue when a pull request names it. It adds a timeline event, which
-`list-comments` does not read. No comment of GitHub needs the resolved test of the conventions.
+`list-comments` does not read.
+
+**The related-link comment of `link-items` counts as a comment that the platform adds.** GitHub has
+no related link, so this adapter writes one as a comment. The resolved test of the conventions
+passes a comment whose whole text is `Related to #{n}.`, where `{n}` is an issue number in digits.
+A comment with any other text after that line does not pass.
 
 ## Iterations
 
@@ -433,6 +443,8 @@ GitHub then closes the issue when the PR merges into the default branch, and sho
 Reference: [gh pr create](https://cli.github.com/manual/gh_pr_create), [Linking a pull request to an
 issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue).
 
+- **A PR description holds at most 65,536 characters.** Put any overflow in a comment thread.
+- **The target is the branch name**, with no `refs/heads/`.
 - **A PR into a branch that is not the default branch closes nothing.** The `Closes` line still links
   the issue. A PR of a stack closes its issue when GitHub retargets it at the default branch and it
   merges.
@@ -467,18 +479,31 @@ comment](https://cli.github.com/manual/gh_pr_comment).
 ### `list-pr-threads`
 
 ```bash
-gh api graphql -f query='
-  query($owner: String!, $name: String!, $pr: Int!) {
+gh api graphql --paginate --slurp -f query='
+  query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
     repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-      reviewThreads(first: 100) { nodes { id isResolved isOutdated path line
-        comments(first: 1) { nodes { databaseId author { login } body } } } }
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved isOutdated path line
+          comments(first: 100) { pageInfo { hasNextPage }
+            nodes { databaseId author { login } createdAt body } } } }
     } }
   }' -F owner={owner} -F name={name} -F pr={pr}
 ```
 
 A thread is open when `isResolved` is `false`. `id` is the thread id that `resolve-pr-thread` takes.
-The `databaseId` of the first comment is the id that `reply-pr-thread` takes. Reference: [GraphQL
+The `databaseId` of the **first** comment is the id that `reply-pr-thread` takes. The later comments
+are the replies, oldest first: read them all, because a reply can answer a question or change the
+request. Reference: [GraphQL
 objects: PullRequestReviewThread](https://docs.github.com/en/graphql/reference/objects#pullrequestreviewthread).
+
+- **`--paginate` reads every page of the threads.** It needs the `$endCursor` variable and the
+  `pageInfo` fields of the query. With `--slurp`, the answer is an array with one object for each
+  page. Without `--paginate`, the call gives only the first 100 threads. Reference: [gh
+  api](https://cli.github.com/manual/gh_api).
+- **A thread with more than 100 comments** has `hasNextPage` set on its `comments`. Read the rest
+  with `gh api repos/{repo}/pulls/{pr}/comments --paginate`: a reply has the `databaseId` of the
+  first comment of its thread in `in_reply_to_id`.
 
 ### `reply-pr-thread`
 
@@ -494,6 +519,39 @@ gh api graphql -f query='mutation($t: ID!) { resolveReviewThread(input: {threadI
 GitHub records no reason. **Reply first** with `Fixed: {what changed}` or `Won't fix: {reason}`, so
 that the thread holds the reason. Reference: [GraphQL mutations:
 resolveReviewThread](https://docs.github.com/en/graphql/reference/mutations#resolvereviewthread).
+
+### The review signal
+
+An unattended run reads the **vote** of a pull request to know that a person finished a review.
+`scripts/github/iteration-snapshot.sh` gives it:
+
+| On GitHub | `<vote>` of the snapshot |
+| --- | --- |
+| A reviewer submitted a review with **Request changes**. | `waiting` |
+| The user of the `gh` sign-in submitted a review with **Comment** and a summary, and no open thread is newer than that review. | `waiting` |
+| A reviewer submitted a review with **Approve**, and nobody requests changes. | `approved` |
+| Anything else. | `none` |
+
+- **GitHub does not let the author of a pull request request changes on it.** The sessions of a run
+  open each pull request with the sign-in of the user, so the user is the author. A person who
+  reviews the pull requests of their own run gives the signal in this way: **Start a review**, add
+  the comments, then **Submit review** with **Comment** and a summary, such as `Review done.` The
+  text of the summary does not matter, but it must not be empty.
+- **A review with no summary gives no signal.** Each `comment-pr` and each `reply-pr-thread` of a
+  session is such a review, with the same sign-in.
+- **A thread that is newer than the review with a summary gives no signal.** The user started
+  another round. The vote is `waiting` again when they submit the next review with a summary.
+- **A comment of a review that is not submitted yet is a draft.** The snapshot does not count its
+  thread.
+- **GitHub has no vote that rejects a pull request.** The snapshot never gives `rejected`. Close
+  the pull request to stop its chain.
+- **`reviewDecision` alone is not enough.** It follows the review rule of the target branch. The
+  snapshot also reads the last review of each reviewer, so the vote does not need such a rule.
+
+Reference: [About pull request
+reviews](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/about-pull-request-reviews),
+[GraphQL objects:
+PullRequest](https://docs.github.com/en/graphql/reference/objects#pullrequest).
 
 ### Stack upkeep
 
@@ -536,6 +594,10 @@ headRefOid,statusCheckRollup`. The build id of a result line is the SHA of the h
 - **A PR into another branch than the default branch has checks too**, when the workflow runs on
   `pull_request` with no `branches` filter. Then `no-build` means that no workflow ran.
 - **GitHub has no partial success.** The script never prints `partiallySucceeded`.
+- **GitHub creates the checks one after the other.** A job that needs another job, a matrix job or a
+  second workflow can appear after the first check ended. The script prints `succeeded` only when
+  two reads in a row, 30 seconds apart at most, give the same checks, all passed. A workflow that
+  starts later than that, such as one that another workflow triggers, is not part of the result.
 
 ### Build capacity
 

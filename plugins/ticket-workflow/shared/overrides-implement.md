@@ -17,7 +17,7 @@ override `/implement-ticket` where the two conflict.
   are not on `{{DEFAULT_BRANCH}}` yet.
 - `{{BASE_BRANCH}}` is **the base** that `/implement-ticket` describes for a stack, even though
   this session implements one work item. Create the branch from `origin/{{BASE_BRANCH}}`, target
-  the pull request at `refs/heads/{{BASE_BRANCH}}`, and review against
+  the pull request at the branch `{{BASE_BRANCH}}`, and review against
   `origin/{{BASE_BRANCH}}...HEAD`.
 - Do not merge `{{DEFAULT_BRANCH}}` into the branch, and do not rebase it.
 - Do not create a worktree. Work in the current directory, which the run prepared.

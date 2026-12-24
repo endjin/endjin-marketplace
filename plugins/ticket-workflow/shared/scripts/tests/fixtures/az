@@ -15,12 +15,13 @@ if [ -n "${AZ_STUB_FAIL:-}" ]; then echo "ERROR: $AZ_STUB_FAIL" >&2; exit 1; fi
 if [ -n "$body" ]; then cat "${body#@}" >> "$AZ_STUB_LOG"; echo >> "$AZ_STUB_LOG"; fi
 case $url in
   */wit/wiql*) echo '{"workItems":[{"id":101},{"id":102}]}' ;;
-  */wit/workitems\?ids=*) echo '{"value":[{"id":101,"relations":[{"rel":"System.LinkTypes.Hierarchy-Forward","url":"https://example/_apis/wit/workItems/103"}]},{"id":102}]}' ;;
+  */wit/workitems\?ids=*) echo '{"value":[{"id":101,"relations":[{"rel":"System.LinkTypes.Hierarchy-Forward","url":"https://example/_apis/wit/workItems/103"},{"rel":"System.LinkTypes.Hierarchy-Forward","url":"https://example/_apis/wit/workItems/104"}]},{"id":102}]}' ;;
   */wit/workitemsbatch*) cat <<'JSON'
 {"value":[
  {"id":101,"fields":{"System.WorkItemType":"Story","System.State":"Active","System.BoardColumn":"Doing","System.BoardColumnDone":false,"System.Tags":"needs-review","System.Rev":7,"System.CommentCount":2,"System.Title":"Export a report"}},
  {"id":102,"fields":{"System.WorkItemType":"Defect","System.State":"New","System.Rev":1,"System.Title":"Fix the\ttotal"}},
- {"id":103,"fields":{"System.WorkItemType":"Chore","System.State":"Finished","System.Parent":101,"System.Rev":3,"System.CommentCount":0,"System.Title":"Add the export button"}}
+ {"id":103,"fields":{"System.WorkItemType":"Chore","System.State":"Finished","System.Parent":101,"System.Rev":3,"System.CommentCount":0,"System.Title":"Add the export button"}},
+ {"id":104,"fields":{"System.WorkItemType":"Test Case","System.State":"Design","System.Parent":101,"System.Rev":1,"System.Title":"Check the export"}}
 ]}
 JSON
   ;;
@@ -31,12 +32,24 @@ JSON
  {"pullRequestId":13,"status":"active","sourceRefName":"refs/heads/other/101-x","targetRefName":"refs/heads/trunk"},
  {"pullRequestId":14,"status":"active","sourceRefName":"refs/heads/feature/999-elsewhere","targetRefName":"refs/heads/trunk"},
  {"pullRequestId":15,"status":"completed","sourceRefName":"refs/heads/feat+/101-plus","targetRefName":"refs/heads/trunk"},
- {"pullRequestId":16,"status":"completed","sourceRefName":"refs/heads/featt/101-plus-like","targetRefName":"refs/heads/trunk"}
+ {"pullRequestId":16,"status":"completed","sourceRefName":"refs/heads/featt/101-plus-like","targetRefName":"refs/heads/trunk"},
+ {"pullRequestId":17,"status":"active","sourceRefName":"refs/heads/feature/104-check","targetRefName":"refs/heads/trunk"}
 ]}
 JSON
   ;;
-  */pullRequests/11/threads*) echo '{"value":[{"status":"active","comments":[{"commentType":"text"}]},{"status":"active","comments":[{"commentType":"system"}]},{"status":"fixed","comments":[{}]},{"status":"active","isDeleted":true,"comments":[{}]}]}' ;;
-  */build/builds\?*branchName=*) echo '{"value":[{"id":41,"status":"completed","result":"failed","queueTime":"2026-12-01T09:00:00Z"},{"id":42,"status":"completed","result":"succeeded","queueTime":"2026-12-04T13:05:00Z"}]}' ;;
-  */build/builds\?*) echo '{"value":[{"id":40,"triggerInfo":{"pr.number":"11"},"queueTime":"2026-12-04T10:00:00Z","status":"completed","result":"failed"},{"id":43,"triggerInfo":{"pr.number":"11"},"queueTime":"2026-12-04T11:00:00Z","status":"inProgress"}]}' ;;
+  */pullRequests/11/threads*) echo '{"value":[{"status":"active","lastUpdatedDate":"2026-12-04T12:00:00Z","comments":[{"commentType":"text","lastUpdatedDate":"2026-12-04T11:00:00Z"},{"commentType":"text","lastUpdatedDate":"2026-12-04T12:30:00Z"}]},{"status":"active","lastUpdatedDate":"2026-12-05T09:00:00Z","comments":[{"commentType":"system"}]},{"status":"fixed","lastUpdatedDate":"2026-12-06T09:00:00Z","comments":[{}]},{"status":"active","isDeleted":true,"comments":[{}]}]}' ;;
+  # The builds of one pull request. A build of the snapshot is queued, which the API calls notStarted.
+  */build/builds\?*refs/pull/11/merge*) echo '{"value":[{"id":40,"definition":{"id":1},"queueTime":"2026-12-04T10:00:00Z","status":"completed","result":"failed"},{"id":43,"definition":{"id":1},"queueTime":"2026-12-04T11:00:00Z","status":"notStarted"}]}' ;;
+  */build/builds\?*refs/pull/31/merge*) echo '{"value":[{"id":41,"definition":{"id":7},"status":"completed","result":"failed","queueTime":"2026-12-01T09:00:00Z"},{"id":42,"definition":{"id":7},"status":"completed","result":"succeeded","queueTime":"2026-12-04T13:05:00Z"}]}' ;;
+  # Two pipelines: the build that failed was queued before the build that passed.
+  */build/builds\?*refs/pull/32/merge*) echo '{"value":[{"id":51,"definition":{"id":1},"status":"completed","result":"failed","queueTime":"2026-12-04T13:04:00Z"},{"id":52,"definition":{"id":2},"status":"completed","result":"succeeded","queueTime":"2026-12-04T13:05:00Z"}]}' ;;
+  */build/builds\?*refs/pull/33/merge*) echo '{"value":[{"id":53,"definition":{"id":1},"status":"completed","result":"canceled","queueTime":"2026-12-04T13:04:00Z"}]}' ;;
+  */build/builds\?*refs/pull/34/merge*) echo '{"value":[{"id":54,"definition":{"id":1},"status":"completed","result":"partiallySucceeded","queueTime":"2026-12-04T13:04:00Z"},{"id":55,"definition":{"id":2},"status":"completed","result":"succeeded","queueTime":"2026-12-04T13:05:00Z"}]}' ;;
+  */build/builds\?*refs/pull/35/merge*) echo '{"value":[{"id":56,"definition":{"id":1},"status":"completed","result":"failed","queueTime":"2026-12-04T13:04:00Z"}]}' ;;
+  # One pipeline passed, and the build of the other is still queued.
+  */build/builds\?*refs/pull/36/merge*)
+    if [ -e "${AZ_STUB_LOG}.36" ]; then echo '{"value":[{"id":57,"definition":{"id":1},"status":"completed","result":"succeeded","queueTime":"2026-12-04T13:04:00Z"},{"id":58,"definition":{"id":2},"status":"completed","result":"succeeded","queueTime":"2026-12-04T13:05:00Z"}]}'
+    else : > "${AZ_STUB_LOG}.36"; echo '{"value":[{"id":57,"definition":{"id":1},"status":"completed","result":"succeeded","queueTime":"2026-12-04T13:04:00Z"},{"id":58,"definition":{"id":2},"status":"notStarted","queueTime":"2026-12-04T13:05:00Z"}]}'; fi ;;
+  */build/builds\?*) echo '{"value":[]}' ;;
   *) echo "az stub: no response for $url" >&2; exit 1 ;;
 esac

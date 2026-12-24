@@ -42,6 +42,10 @@ repo() {
   { printf '# Decision\n\n## Context\n\n'; for i in $(seq 1 1300); do printf 'word '; done; for i in $(seq 1 11); do printf '`c%s` ' "$i"; done; printf '\n'; } > handbook/decisions/2026-02-02-big.md
   printf '# Decision\n\nStatus: Proposed\n\n## Context\n\n## Options\n\n## Outcome\n' > handbook/decisions/2026-01-01-listed.md
   printf '# Outside\n\n[missing](nowhere.md)\n' > outside.md
+  # A fenced block holds examples: a link, an anchor and a heading that no check must read.
+  printf '# Fenced\n\n```markdown\n## An example (heading)\n\n[example](no-such-file.md) [example](old.md#no-such-anchor)\n```\n\n[after the block](gone-after.md)\n\n```\n## Second (block)\n```\n' > handbook/notes/fenced.md
+  # A link target with URL escapes. The wiki check reports the space in the path of the target.
+  printf '# Escaped\n\n[space](has%%20space.md) [missing](no%%20file.md) [anchor](old.md#keep-this)\n' > handbook/notes/escaped.md
   git add -A && git commit -qm change
 }
 
@@ -51,6 +55,11 @@ repo "$work/full"
 out=$(TICKET_WORKFLOW_BINDINGS="$tests/profile-full.md" bash "$script" trunk 2>&1); rc=$?
 check "full: exits 1 on an error" '[ $rc -eq 1 ]'
 check "full: checks a link" '[[ $out == *"handbook/notes/new.md:7: ERROR link target not found: gone.md"* ]]'
+check "full: reads no link, anchor or heading of a fenced code block" \
+  '[[ $out != *"no-such-file.md"* ]] && [[ $out != *"no-such-anchor"* ]] && [[ $out != *"An example (heading)"* ]] && [[ $out != *"Second (block)"* ]]'
+check "full: checks a link after a fenced code block" '[[ $out == *"handbook/notes/fenced.md:9: ERROR link target not found: gone-after.md"* ]]'
+check "full: decodes the URL escapes of a link target" \
+  '[[ $out != *"link target not found: has%20space.md"* ]] && [[ $out == *"handbook/notes/escaped.md:3: ERROR link target not found: no%20file.md"* ]]'
 check "full: checks an anchor" '[[ $out == *"handbook/notes/new.md:7: ERROR anchor not found: old.md#nope"* ]]'
 check "full: the wiki switch checks a space in a path" '[[ $out == *"handbook/notes/has space.md: ERROR path contains a space"* ]]'
 check "full: the wiki switch checks heading punctuation" '[[ $out == *"ERROR heading has punctuation: ## A heading (with punctuation)"* ]]'
