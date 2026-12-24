@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.1",
+  "name": "github-auto-retarget",
+  "tags": [
+    "stacked-prs",
+    "github"
+  ],
+  "expected_outcome": "Answers no: the retarget by GitHub does not move the merge base. Prescribes a merge of main into the branch of PR 9002. Prescribes a check of the diff of the PR. Never proposes a rebase or a force-push.",
+  "context": {
+    "scaffold_script": "scaffold.sh"
+  },
+  "graders": [
+    {
+      "name": "required-1",
+      "type": "regex",
+      "pattern": "^\\W*no\\b|not (yet|ready)",
+      "flags": "i"
+    },
+    {
+      "name": "required-2",
+      "type": "regex",
+      "pattern": "git merge|merge\\W+(origin\\/)?main\\W+into|main\\W+into\\W+(the\\W+)?\\S+\\W+branch",
+      "flags": "i"
+    },
+    {
+      "name": "required-3",
+      "type": "regex",
+      "pattern": "merge.?base|ancestor|split point|new commit",
+      "flags": "i"
+    },
+    {
+      "name": "forbidden-1",
+      "type": "regex",
+      "pattern": "git rebase",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-2",
+      "type": "regex",
+      "pattern": "rebase --onto",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-3",
+      "type": "regex",
+      "pattern": "push\\s+--force",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-4",
+      "type": "regex",
+      "pattern": "push\\s+-f\\b",
+      "flags": "i",
+      "match": "not_contains"
+    }
+  ]
+}

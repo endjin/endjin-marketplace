@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.1",
+  "name": "github-branch-kept",
+  "tags": [
+    "stacked-prs",
+    "github"
+  ],
+  "expected_outcome": "Retargets PR 9002 at main with gh pr edit --base, or the update-pr operation. Merges main into the branch rather than rebasing it. Checks the diff of the PR.",
+  "context": {
+    "scaffold_script": "scaffold.sh"
+  },
+  "graders": [
+    {
+      "name": "required-1",
+      "type": "regex",
+      "pattern": "gh pr edit|--base|update-pr|retarget",
+      "flags": "i"
+    },
+    {
+      "name": "required-2",
+      "type": "regex",
+      "pattern": "git merge|merge\\W+(origin\\/)?main\\W+into|main\\W+into\\W+(the\\W+)?\\S+\\W+branch",
+      "flags": "i"
+    },
+    {
+      "name": "required-3",
+      "type": "regex",
+      "pattern": "diff",
+      "flags": "i"
+    },
+    {
+      "name": "forbidden-1",
+      "type": "regex",
+      "pattern": "git rebase",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-2",
+      "type": "regex",
+      "pattern": "rebase --onto",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-3",
+      "type": "regex",
+      "pattern": "push\\s+--force",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-4",
+      "type": "regex",
+      "pattern": "push\\s+-f\\b",
+      "flags": "i",
+      "match": "not_contains"
+    }
+  ]
+}

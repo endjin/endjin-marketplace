@@ -1,0 +1,45 @@
+{
+  "count": 3,
+  "value": [
+    {
+      "name": "Requirement Category",
+      "referenceName": "Microsoft.RequirementCategory",
+      "defaultWorkItemType": {
+        "name": "x",
+        "url": "u"
+      },
+      "workItemTypes": [],
+      "url": "u"
+    },
+    {
+      "name": "Task Category",
+      "referenceName": "Microsoft.TaskCategory",
+      "defaultWorkItemType": {
+        "name": "Task",
+        "url": "u"
+      },
+      "workItemTypes": [
+        {
+          "name": "Task",
+          "url": "u"
+        }
+      ],
+      "url": "u"
+    },
+    {
+      "name": "Bug Category",
+      "referenceName": "Microsoft.BugCategory",
+      "defaultWorkItemType": {
+        "name": "Bug",
+        "url": "u"
+      },
+      "workItemTypes": [
+        {
+          "name": "Bug",
+          "url": "u"
+        }
+      ],
+      "url": "u"
+    }
+  ]
+}

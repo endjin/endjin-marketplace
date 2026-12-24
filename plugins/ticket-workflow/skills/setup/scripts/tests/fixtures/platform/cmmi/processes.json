@@ -1,0 +1,50 @@
+{
+  "count": 4,
+  "value": [
+    {
+      "typeId": "adcc42ab-9882-485e-a3ed-7678f01f66bc",
+      "referenceName": null,
+      "name": "Agile",
+      "parentProcessTypeId": "00000000-0000-0000-0000-000000000000",
+      "isEnabled": true,
+      "isDefault": true,
+      "customizationType": "System",
+      "projects": []
+    },
+    {
+      "typeId": "6b724908-ef14-45cf-84f8-768b5384da45",
+      "referenceName": null,
+      "name": "Scrum",
+      "parentProcessTypeId": "00000000-0000-0000-0000-000000000000",
+      "isEnabled": true,
+      "isDefault": false,
+      "customizationType": "System",
+      "projects": []
+    },
+    {
+      "typeId": "27450541-8e31-4150-9947-dc59f998fc01",
+      "referenceName": null,
+      "name": "CMMI",
+      "parentProcessTypeId": "00000000-0000-0000-0000-000000000000",
+      "isEnabled": true,
+      "isDefault": false,
+      "customizationType": "System",
+      "projects": [
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "name": "Example CMMI"
+        }
+      ]
+    },
+    {
+      "typeId": "b8a3a935-7e91-48b8-a94c-606d37c3e9f2",
+      "referenceName": null,
+      "name": "Basic",
+      "parentProcessTypeId": "00000000-0000-0000-0000-000000000000",
+      "isEnabled": true,
+      "isDefault": false,
+      "customizationType": "System",
+      "projects": []
+    }
+  ]
+}

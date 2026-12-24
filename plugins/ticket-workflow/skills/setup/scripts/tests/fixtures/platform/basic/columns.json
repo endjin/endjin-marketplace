@@ -1,0 +1,32 @@
+{
+  "count": 3,
+  "value": [
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "To Do",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Issue": "To Do"
+      },
+      "columnType": "incoming"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Doing",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Issue": "Doing"
+      },
+      "columnType": "inProgress"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Done",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Issue": "Done"
+      },
+      "columnType": "outgoing"
+    }
+  ]
+}

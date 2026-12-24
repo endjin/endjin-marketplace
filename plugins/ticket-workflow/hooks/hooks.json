@@ -1,0 +1,15 @@
+{
+  "description": "Adds the sentence rules and the ticket register to each session, when the bindings turn them on.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-rules.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

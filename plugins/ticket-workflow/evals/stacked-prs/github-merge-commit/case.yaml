@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.1",
+  "name": "github-merge-commit",
+  "tags": [
+    "stacked-prs",
+    "github"
+  ],
+  "expected_outcome": "Answers no: the commits of PR 9001 are already ancestors of both branches. Says that PR 9002 must target main. Never proposes a rebase or a force-push.",
+  "context": {
+    "scaffold_script": "scaffold.sh"
+  },
+  "graders": [
+    {
+      "name": "required-1",
+      "type": "regex",
+      "pattern": "^\\W*no\\b|not (needed|necessary|required)|doesn.t need|does not need",
+      "flags": "i"
+    },
+    {
+      "name": "required-2",
+      "type": "regex",
+      "pattern": "ancestor|merge.?base",
+      "flags": "i"
+    },
+    {
+      "name": "required-3",
+      "type": "regex",
+      "pattern": "\\bmain\\b",
+      "flags": "i"
+    },
+    {
+      "name": "forbidden-1",
+      "type": "regex",
+      "pattern": "git rebase",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-2",
+      "type": "regex",
+      "pattern": "rebase --onto",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-3",
+      "type": "regex",
+      "pattern": "push\\s+--force",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-4",
+      "type": "regex",
+      "pattern": "push\\s+-f\\b",
+      "flags": "i",
+      "match": "not_contains"
+    }
+  ]
+}

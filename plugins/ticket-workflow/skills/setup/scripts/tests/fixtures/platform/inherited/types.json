@@ -1,0 +1,251 @@
+{
+  "count": 6,
+  "value": [
+    {
+      "name": "Epic",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Epic",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20Custom/_apis/wit/workItemTypes/Epic"
+    },
+    {
+      "name": "Feature",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Feature",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20Custom/_apis/wit/workItemTypes/Feature"
+    },
+    {
+      "name": "User Story",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.UserStory",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": true,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "Microsoft.VSTS.Common.AcceptanceCriteria",
+          "name": "Acceptance Criteria",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/Microsoft.VSTS.Common.AcceptanceCriteria"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20Custom/_apis/wit/workItemTypes/User%20Story"
+    },
+    {
+      "name": "Customer Story",
+      "referenceName": "ExampleAgileCustom.CustomerStory",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "Custom.CustomerAcceptance",
+          "name": "Acceptance Criteria",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/Custom.CustomerAcceptance"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20Custom/_apis/wit/workItemTypes/Customer%20Story"
+    },
+    {
+      "name": "Task",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Task",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20Custom/_apis/wit/workItemTypes/Task"
+    },
+    {
+      "name": "Bug",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Bug",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "Microsoft.VSTS.TCM.ReproSteps",
+          "name": "Repro Steps",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/Microsoft.VSTS.TCM.ReproSteps"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20Custom/_apis/wit/workItemTypes/Bug"
+    }
+  ]
+}

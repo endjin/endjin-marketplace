@@ -1,0 +1,2 @@
+{"headRefOid":"abc626","statusCheckRollup":[
+ {"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-04T13:05:00Z"}]}

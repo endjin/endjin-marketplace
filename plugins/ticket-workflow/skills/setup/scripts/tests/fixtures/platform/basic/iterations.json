@@ -1,0 +1,27 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "id": "77777770-7777-7777-7777-777777777777",
+      "name": "Iteration 1",
+      "path": "Example Basic\\Iteration 1",
+      "attributes": {
+        "startDate": null,
+        "finishDate": null,
+        "timeFrame": "past"
+      },
+      "url": "u"
+    },
+    {
+      "id": "77777771-7777-7777-7777-777777777777",
+      "name": "Iteration 2",
+      "path": "Example Basic\\Iteration 2",
+      "attributes": {
+        "startDate": null,
+        "finishDate": null,
+        "timeFrame": "past"
+      },
+      "url": "u"
+    }
+  ]
+}

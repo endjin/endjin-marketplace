@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# A stub of the GitHub CLI for the tests of the setup scripts. It never reaches the network.
+#
+# It answers `gh api ...` from the folder GH_FIXTURE_DIR, which holds the answers of one invented
+# repo, as read-platform.sh saves them. It logs each call, one line of arguments, to GH_STUB_LOG. A
+# repo or a Project that the folder does not have gives an error, as the service does. A call whose
+# arguments match the glob GH_FAIL gives an error too.
+set -euo pipefail
+d=${GH_FIXTURE_DIR:?}
+printf '%s\n' "$*" >> "${GH_STUB_LOG:-/dev/null}"
+
+fail() { echo "gh: $1" >&2; exit 1; }
+# shellcheck disable=SC2053
+if [ -n "${GH_FAIL:-}" ] && [[ "$*" == $GH_FAIL ]]; then fail "HTTP 403: Forbidden"; fi
+
+[ "${1:-}" = api ] || fail "the stub answers only gh api: $*"
+shift
+repo=$(jq -r .full_name "$d/repo.json")
+path=$1
+case $path in
+  graphql)
+    args="$*"
+    case $args in
+      *issueTypes*)
+        [[ $args == *"owner=${repo%%/*}"* && $args == *"name=${repo#*/}"* ]] || fail "Could not resolve to a Repository"
+        cat "$d/types.json" ;;
+      *projectV2*)
+        [ -f "$d/project.name" ] || fail "Could not resolve to a ProjectV2"
+        p=$(cat "$d/project.name")
+        [[ $args == *"owner=${p%%/*}"* && $args == *"number=${p#*/}"* ]] || { echo '{"data":{"repositoryOwner":{"projectV2":null}},"errors":[{"message":"Could not resolve to a ProjectV2"}]}'; fail "Could not resolve to a ProjectV2"; }
+        cat "$d/project.json" ;;
+      *) fail "the stub has no answer for this query" ;;
+    esac
+    ;;
+  "repos/$repo") cat "$d/repo.json" ;;
+  "repos/$repo/labels"*) cat "$d/labels.json" ;;
+  "repos/$repo/milestones"*) cat "$d/milestones.json" ;;
+  repos/*) fail "HTTP 404: Not Found (https://api.github.com/$path)" ;;
+  *) fail "the stub has no answer for $path" ;;
+esac
