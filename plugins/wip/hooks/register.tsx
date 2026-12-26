@@ -107,6 +107,13 @@ const RELEASED = 'Released: the session working on it ended.'
 const COMPACT_AFTER_MS = 60 * 60 * 1000
 const COMPACT_MAX = 3
 const COMPACT_RETRY_MS = 10 * 60 * 1000
+// An item closed this long moves to the archive, many to a file, once enough
+// have come due to be worth one. A file is held well under the 4 MiB the host
+// reads at once, whatever its characters take in bytes.
+const ARCHIVE_AFTER_MS = 7 * DAY_MS
+const ARCHIVE_MIN = 20
+const ARCHIVE_MAX = 200
+const ARCHIVE_CHARS = 1_000_000
 // Files removed at a time.
 const REMOVE_MAX = 40
 // The rows an item's detail view asks for while inline above the prompt: more
@@ -232,6 +239,13 @@ let compactAfter = 0
 // Files a removal this session ran reported gone: one that is listed again
 // is not removed again, so a file the host holds on to costs no more commands.
 const swept = new Set<string>()
+// The archive's files, by name, each with the items it holds: read only while
+// something asks for an archived item, and let go after.
+const shelf = new Map<string, WipChange[]>()
+// Whether the shelf held every archive file when last read.
+let isShelfOpen = false
+// Records already looked up in the archive for the item they change.
+const sought = new Set<string>()
 // The items this session recorded: never announced as another session's.
 const minted = new Set<string>()
 
@@ -519,6 +533,78 @@ const fold = (): WipItem[] => {
   return folded
 }
 
+// An item as it stands before any record of it applies.
+const blankOf = (change: WipChange): WipItem => ({
+  id: change.id,
+  title: '',
+  category: 'task',
+  priority: 'medium',
+  status: 'open',
+  detail: '',
+  options: [],
+  recommendation: '',
+  resolution: '',
+  notes: [],
+  project: '',
+  sessionId: change.sessionId,
+  createdAt: change.at,
+  updatedAt: change.at,
+  workingSince: 0,
+  workingIn: '',
+})
+
+// The record that holds a closed item whole, in place of the files `folds`.
+const wholeOf = (item: WipItem, folds: string[]): WipChange => ({
+  id: item.id,
+  at: item.updatedAt,
+  sessionId: item.sessionId,
+  set: fieldsOf(item),
+  note: '',
+  notes: item.notes,
+  createdAt: item.createdAt,
+  folds,
+})
+
+// The archived items by id, the latest copy of each: one reopened and closed
+// again is archived again, and two sessions may archive the same item.
+const shelved = (
+  from: ReadonlyMap<string, WipChange[]> = shelf,
+): Map<string, WipChange> => {
+  const latest = new Map<string, WipChange>()
+
+  for (const entry of [...from.values()].flat()) {
+    if (entry.at >= (latest.get(entry.id)?.at ?? 0)) {
+      latest.set(entry.id, entry)
+    }
+  }
+
+  return latest
+}
+
+// The items of the folder, and of the archive those read from it that the
+// folder does not have.
+const everything = (kept = shelved()): WipItem[] => {
+  const all = fold()
+
+  if (kept.size === 0) {
+    return all
+  }
+
+  const live = new Set(all.map(one => one.id))
+
+  return [
+    ...all,
+    ...[...kept.values()]
+      .filter(entry => !live.has(entry.id))
+      .map(entry => ({
+        ...blankOf(entry),
+        ...entry.set,
+        notes: entry.notes ?? [],
+        createdAt: entry.createdAt ?? entry.at,
+      })),
+  ]
+}
+
 const foldAll = (): WipItem[] => {
   // A file a compacting record replaces applies no more, though it is still
   // listed: a session that sees both folds the item once. At one time the
@@ -544,24 +630,8 @@ const foldAll = (): WipItem[] => {
   const byId = new Map<string, WipItem>()
 
   for (const [, { change }] of ordered) {
-    const found: WipItem = byId.get(change.id) ?? {
-      id: change.id,
-      title: '',
-      category: 'task',
-      priority: 'medium',
-      status: 'open',
-      detail: '',
-      options: [],
-      recommendation: '',
-      resolution: '',
-      notes: [],
-      project: '',
-      sessionId: change.sessionId,
-      createdAt: change.at,
-      updatedAt: change.at,
-      workingSince: 0,
-      workingIn: '',
-    }
+    const found: WipItem = byId.get(change.id) ?? blankOf(change)
+
     // A release ends the claim of the session that wrote it, never another's.
     if (
       change.isRelease === true &&
@@ -1117,19 +1187,28 @@ const inTime = async (
   }
 }
 
-// Writes a record whole or not at all: under a name no session reads, then
-// renamed.
 const writeRecord = async (
   $: EngineInterface,
   name: string,
   change: WipChange,
 ): Promise<void> => {
   const path = `${await folder($)}/${name}`
-  await $.fs.write(`${path}${TEMP}`, toText(change))
+  await writeWhole($, path, `${path}${TEMP}`, toText(change))
+}
+
+// Writes a file whole or not at all: under `temp`, a name no session reads,
+// then renamed.
+const writeWhole = async (
+  $: EngineInterface,
+  path: string,
+  temp: string,
+  text: string,
+): Promise<void> => {
+  await $.fs.write(temp, text)
 
   for (let tries = 1; ; tries += 1) {
     try {
-      await $.fs.rename(`${path}${TEMP}`, path)
+      await $.fs.rename(temp, path)
 
       return
     } catch (error) {
@@ -1445,13 +1524,28 @@ const poll = async ($: EngineInterface): Promise<void> => {
 
   const hasChanged = await level($, isListing)
 
+  // Closed items are shown: a session that resumed so has not read the archive
+  // yet, and an item that just left the folder may be in it.
+  if (
+    (!isShelfOpen || (isListing && hasChanged)) &&
+    (await read($, view)).showClosed
+  ) {
+    void refreshShelf($)
+  }
+
   if (isListing) {
     idle = hasChanged ? 0 : idle + 1
 
     if (!isCompacting) {
       isCompacting = true
       void compact($)
-        .catch(() => undefined)
+        .then(() => mend($))
+        .then(() => stow($))
+        .catch((error: unknown) => {
+          $.ui.log(`wip: could not tidy the WIP folder: ${reason(error)}`, {
+            to: 'debug',
+          })
+        })
         .finally(() => {
           isCompacting = false
         })
@@ -1616,16 +1710,7 @@ const compact = async ($: EngineInterface): Promise<void> => {
     }
 
     const name = `${item.id}.${item.updatedAt.toString(36)}.${token(8)}.json`
-    const change: WipChange = {
-      id: item.id,
-      at: item.updatedAt,
-      sessionId: item.sessionId,
-      set: fieldsOf(item),
-      note: '',
-      notes: item.notes,
-      createdAt: item.createdAt,
-      folds: names,
-    }
+    const change = wholeOf(item, names)
 
     try {
       await writeRecord($, name, change)
@@ -1655,6 +1740,287 @@ const compact = async ($: EngineInterface): Promise<void> => {
       { to: 'debug' },
     )
   }
+}
+
+// The archive, beside the folder of records.
+const archiveOf = (dir: string): string =>
+  `${dir.slice(0, -'items'.length)}archive`
+
+// The items an archive file holds; undefined when its text is not one.
+const toEntries = (text: string): WipChange[] | undefined => {
+  try {
+    const { items } = record(JSON.parse(text))
+
+    return Array.isArray(items)
+      ? items
+          .map(toChange)
+          .filter(
+            (one): one is WipChange =>
+              one?.folds !== undefined && one.set.title !== undefined,
+          )
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Reads the archive files not read yet, as a file is written once and never
+// rewritten, and resolves every archived item by id. Rejects when one cannot be
+// read, so no item is taken as missing that may be in it. The answer is the
+// caller's own: another may let the shelf go meanwhile.
+const openShelf = async (
+  $: EngineInterface,
+): Promise<Map<string, WipChange>> => {
+  const held = new Map(shelf)
+  const dir = archiveOf(await folder($))
+  const found = (await entriesOf($, dir))
+    .filter(entry => entry.kind === 'file' && entry.name.endsWith('.json'))
+    .map(entry => entry.name)
+    .filter(name => !held.has(name))
+
+  // One at a time: they are few, and large beside a record.
+  for (const name of found) {
+    const entries = toEntries(await $.fs.read(`${dir}/${name}`))
+
+    if (entries === undefined && !reported.has(name)) {
+      reported.add(name)
+      $.ui.log(`wip: ${dir}/${name} is not an archive file, and passed over`)
+    }
+
+    held.set(name, entries ?? [])
+  }
+
+  for (const [name, entries] of held) {
+    shelf.set(name, entries)
+  }
+
+  isShelfOpen = true
+
+  return shelved(held)
+}
+
+// Reads the archive for the pane, and has it drawn again. Never rejects.
+const refreshShelf = async ($: EngineInterface): Promise<void> => {
+  try {
+    await openShelf($)
+    await update($, rev, held => held + 1)
+  } catch (error) {
+    $.ui.log(`wip: could not read the archive: ${reason(error)}`, {
+      to: 'debug',
+    })
+  }
+}
+
+// Lets the archive go from memory, unless the pane is showing closed items or
+// one that only the archive has.
+const trimShelf = async ($: EngineInterface): Promise<void> => {
+  const { showClosed, selected } = await read($, view)
+
+  if (
+    !showClosed &&
+    (selected === null || fold().some(one => one.id === selected))
+  ) {
+    shelf.clear()
+    isShelfOpen = false
+  }
+}
+
+// Writes an archived item back to the folder as a record, for a change to
+// apply to. The archive keeps its copy; the folder's is the one that counts.
+const restore = async (
+  $: EngineInterface,
+  entry: WipChange,
+): Promise<void> => {
+  const name = `${entry.id}.${entry.at.toString(36)}.${token(8)}.json`
+  const writing = writeRecord($, name, entry).then(() => hold(name, entry))
+
+  if (!(await inTime($, writing, WRITE_WAIT_MS))) {
+    throw new Error(LATE_WRITE)
+  }
+}
+
+// Brings back from the archive each item with a change in the folder and no
+// record of the item itself: a session changed it as another archived it. Each
+// change is looked up once.
+const mend = async ($: EngineInterface): Promise<void> => {
+  const whole = new Set<string>()
+
+  for (const { change } of records.values()) {
+    if (change.set.project !== undefined) {
+      whole.add(change.id)
+    }
+  }
+
+  const unsure = new Set(
+    [...unreadable.keys(), ...unread].map(name => name.split('.')[0]),
+  )
+  const stray = [...records].filter(
+    ([name, { change }]) =>
+      !whole.has(change.id) && !unsure.has(change.id) && !sought.has(name),
+  )
+
+  if (stray.length === 0) {
+    return
+  }
+
+  const kept = await openShelf($)
+
+  for (const id of new Set(stray.map(([, { change }]) => change.id))) {
+    const entry = kept.get(id)
+
+    if (entry !== undefined) {
+      await restore($, entry)
+    }
+  }
+
+  for (const [name] of stray) {
+    sought.add(name)
+  }
+
+  await trimShelf($)
+}
+
+// Moves items closed for a week out of the folder, which every session reads
+// whole, into one archive file, which none reads until asked. The file is
+// written, read back and compared before the records in it are removed, so an
+// item is always in one or the other. Sessions doing so at once write the same
+// file, or at worst two that hold the same items. Runs after a compaction,
+// which leaves each item one record.
+const stow = async ($: EngineInterface): Promise<void> => {
+  const now = await $.clock.now()
+
+  if (!hasLoaded || now < compactAfter) {
+    return
+  }
+
+  const byId = new Map<string, string[]>()
+
+  for (const [name, { change }] of records) {
+    byId.set(change.id, [...(byId.get(change.id) ?? []), name])
+  }
+
+  const unsure = new Set(
+    [...unreadable.keys(), ...unread].map(name => name.split('.')[0]),
+  )
+  const due = fold()
+    .filter(item => {
+      const [name = '', ...others] = byId.get(item.id) ?? []
+      const held = records.get(name)
+
+      return (
+        !isOpen(item) &&
+        now - item.updatedAt >= ARCHIVE_AFTER_MS &&
+        others.length === 0 &&
+        held !== undefined &&
+        held.stamp !== '' &&
+        held.change.set.project !== undefined &&
+        !swept.has(name) &&
+        !unsure.has(item.id)
+      )
+    })
+    .sort((a, b) => a.updatedAt - b.updatedAt || (a.id < b.id ? -1 : 1))
+
+  if (due.length < ARCHIVE_MIN) {
+    return
+  }
+
+  const taken: { name: string; entry: WipChange }[] = []
+  let length = 0
+
+  for (const item of due) {
+    const [name = ''] = byId.get(item.id) ?? []
+    const entry = wholeOf(item, [name])
+    const size = JSON.stringify(entry).length
+
+    // One too long for any file stays in the folder.
+    if (size > ARCHIVE_CHARS) {
+      continue
+    }
+
+    if (taken.length >= ARCHIVE_MAX || length + size > ARCHIVE_CHARS) {
+      break
+    }
+
+    taken.push({ name, entry })
+    length += size
+  }
+
+  const last = taken.at(-1)
+
+  if (last === undefined) {
+    return
+  }
+
+  const dir = archiveOf(await folder($))
+  const text = `{"items":[\n${taken.map(one => JSON.stringify(one.entry)).join(',\n')}\n]}\n`
+  // The same items give the same name, so sessions at it together write one
+  // file. A name taken by other text is left alone.
+  const stem = `${last.entry.at.toString(36)}.${taken.length}.${digest(text)}`
+  let file = `${stem}.json`
+  const standing = (await $.fs.exists(`${dir}/${file}`))
+    ? await $.fs.read(`${dir}/${file}`)
+    : undefined
+
+  if (standing !== undefined && standing !== text) {
+    file = `${stem}.${token(8)}.json`
+  }
+
+  if (standing !== text) {
+    const path = `${dir}/${file}`
+    await writeWhole($, path, `${path}.${token(8)}${TEMP}`, text)
+
+    if ((await $.fs.read(path)) !== text) {
+      throw new Error(`${path} does not read back as it was written`)
+    }
+  }
+
+  if (isShelfOpen) {
+    shelf.set(file, taken.map(one => one.entry))
+  }
+
+  // An item changed while its file was written stays: what it now is, is not
+  // what was archived.
+  const doomed = taken
+    .filter(
+      ({ name, entry }) =>
+        records.has(name) &&
+        ![...records.values()].some(
+          held => held.change.id === entry.id && held.change.at > entry.at,
+        ),
+    )
+    .map(one => one.name)
+
+  try {
+    await remove($, await folder($), doomed)
+  } catch (error) {
+    compactAfter = now + COMPACT_RETRY_MS
+    $.ui.log(`wip: could not remove archived records: ${reason(error)}`, {
+      to: 'debug',
+    })
+  } finally {
+    isBehind = true
+  }
+
+  // What a write to the archive cut off left behind.
+  for (const entry of await entriesOf($, dir)) {
+    if (entry.name.endsWith(TEMP) && now - entry.mtimeMs > TEMP_AFTER_MS) {
+      await $.fs.remove(`${dir}/${entry.name}`).catch(() => undefined)
+    }
+  }
+}
+
+// A short name for a text, the same for the same text (FNV-1a, twice).
+const digest = (text: string): string => {
+  let a = 0x811c9dc5
+  let b = 0x01000193
+
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at)
+    a = Math.imul(a ^ code, 0x01000193) >>> 0
+    b = Math.imul(b ^ code, 0x5bd1e995) >>> 0
+  }
+
+  return `${a.toString(36)}${b.toString(36)}`
 }
 
 // One change asked of an item: the fields to set and a note to append.
@@ -1698,6 +2064,19 @@ const editMany = async (
     )
   }
 
+  // One still missing may be archived: the change brings it back.
+  let kept: ReadonlyMap<string, WipChange> = new Map()
+
+  if (missing().length > 0) {
+    const opening = openShelf($)
+
+    if (!(await inTime($, opening, WRITE_WAIT_MS))) {
+      throw new Error('the archive of closed items is slow to answer')
+    }
+
+    kept = await opening
+  }
+
   return inWriting(async () => {
     if (signal?.aborted === true) {
       throw abandoned()
@@ -1714,12 +2093,19 @@ const editMany = async (
         continue
       }
 
-      if (!known.has(one.id)) {
+      const entry = known.has(one.id) ? undefined : kept.get(one.id)
+
+      if (!known.has(one.id) && entry === undefined) {
         outcomes.push({ id: one.id, isWritten: false, isMissing: true })
         continue
       }
 
       try {
+        if (entry !== undefined) {
+          await restore($, entry)
+          known.add(one.id)
+        }
+
         await append($, one.id, one.set, one.note)
         written += 1
         outcomes.push({ id: one.id, isWritten: true, isMissing: false })
@@ -1742,6 +2128,8 @@ const editMany = async (
         }
       }
     }
+
+    await trimShelf($).catch(() => undefined)
 
     return { outcomes, failure }
   })
@@ -2087,8 +2475,10 @@ const send = async (
   $.ui.toast(`Sent to Claude: ${fit(item.title, 60)}`)
 }
 
-const show = ($: EngineInterface, id: string | null) =>
-  update($, view, held => ({ ...held, selected: id }))
+const show = async ($: EngineInterface, id: string | null): Promise<void> => {
+  await update($, view, held => ({ ...held, selected: id }))
+  await trimShelf($)
+}
 
 // The items the list shows under `held`, grouped by category, each group most
 // urgent first; a category with none shown is left out.
@@ -2124,7 +2514,7 @@ const rowsFor = async ($: EngineInterface): Promise<number> => {
 
   const collapsed = toCategories(held.collapsed)
   const { groups } = groupsOf(
-    fold(),
+    everything(),
     held,
     await read($, project),
   )
@@ -2276,6 +2666,11 @@ const reveal = async ($: EngineInterface, href: string): Promise<void> => {
     await inTime($, sync($)).catch(() => undefined)
 
     if (!fold().some(one => one.id === id)) {
+      // Or it was archived.
+      await inTime($, refreshShelf($))
+    }
+
+    if (!everything().some(one => one.id === id)) {
       await update($, view, held =>
         held.selected === id ? { ...held, selected: null } : held,
       )
@@ -2363,7 +2758,8 @@ export const register: Register = on => {
           },
           includeClosed: {
             type: 'boolean',
-            description: 'Also list done and dismissed items.',
+            description:
+              'Also list done and dismissed items, archived ones included.',
           },
         },
       },
@@ -2777,14 +3173,32 @@ export const register: Register = on => {
       }
     }
 
-    const lead = isLate
-      ? 'The WIP folder is slow to answer: this is the list as last read, and may be out of date.\n\n'
-      : ''
-    const all = fold()
+    const id = oneLine(e.id, 12)
+    // The archive is read only for what the folder does not have.
+    const isAsked =
+      id === ''
+        ? e.includeClosed === true
+        : !fold().some(item => item.id === id)
+    const opening = isAsked ? openShelf($) : undefined
+    const isShort =
+      opening !== undefined &&
+      !(await inTime($, opening).catch(() => false))
+    const kept =
+      opening === undefined || isShort
+        ? new Map<string, WipChange>()
+        : await opening
+    const lead =
+      (isLate
+        ? 'The WIP folder is slow to answer: this is the list as last read, and may be out of date.\n\n'
+        : '') +
+      (isShort
+        ? 'The archive could not be read in time: items closed over a week ago may be missing here.\n\n'
+        : '')
+    const all = everything(kept)
+    await trimShelf($)
     const here = await read($, project)
     const freshIds = new Set(await read($, fresh))
     const ages = await read($, aged)
-    const id = oneLine(e.id, 12)
 
     if (id !== '') {
       const one = all.find(item => item.id === id)
@@ -2830,7 +3244,7 @@ export const register: Register = on => {
     const Input = 'Input' in table ? table.Input : undefined
     // Drawn from memory, and again each time the items change.
     await read($, rev)
-    const all = fold()
+    const all = everything()
     const held = await read($, view)
     // Read as `collapse` reads it: a view kept across a reload of this code
     // may predate the field, and a drawing that throws leaves the pane blank.
@@ -3080,9 +3494,13 @@ export const register: Register = on => {
           <Button
             key="closed"
             label={held.showClosed ? 'Hide closed' : 'Show closed'}
-            onPress={() =>
-              update($, view, one => ({ ...one, showClosed: !one.showClosed }))
-            }
+            onPress={async () => {
+              const { showClosed } = await update($, view, one => ({
+                ...one,
+                showClosed: !one.showClosed,
+              }))
+              await (showClosed ? refreshShelf($) : trimShelf($))
+            }}
           />
         </Box>
         {groups.length === 0 && (

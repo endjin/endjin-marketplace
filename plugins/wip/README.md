@@ -101,7 +101,7 @@ Claude but could not be marked in progress, the toast says that instead.
 ## Ids in the transcript
 
 Claude's replies name items by id, such as `iqzyou3r`. On the desktop and in the fullscreen
-terminal, the id of every item on the WIP list, in any project and open or closed, is a link:
+terminal, the id of every item on the WIP list, in any project and open or closed but not archived, is a link:
 click it to open the pane on that item. On the terminal's main screen, and in VS Code and on
 mobile, ids stay plain text: a click there would open a browser, not the pane. An id inside
 a code block or a code span, or inside a link Claude already wrote, is left as it is. An item that
@@ -152,7 +152,17 @@ The pane lists the current project's items; **All projects** shows the rest. An 
 another project says so in its detail view, because acting on it runs in the session you are in,
 not the one that recorded it.
 
-Items are never deleted, only marked done or dismissed. To clear the WIP list, delete the files.
+Items closed for a week move to the archive, `~/.claude/wip/archive/`, so the folder every session
+reads whole does not grow with everything you ever finished. Up to 200 items go in one file, once at
+least 20 are due. An archive file is written once and never rewritten, and it is read back and
+compared before the records in it are removed. No session reads the archive until something asks for
+an archived item: **Show closed**, `mcp__wip__list` with `includeClosed`, or an id that is not in the
+folder. It is let go from memory afterwards. Changing or reopening an archived item brings it back to
+the folder, and so does a change another session makes just as the item is archived. The id of an
+archived item in a reply is drawn as a link only while the item is in the folder.
+
+Items are never deleted, only marked done or dismissed. To clear the WIP list, delete the files in
+`items` and `archive`.
 
 The plugin was called `backlog` before, and kept its records in `~/.claude/backlog/items/`. Each
 session start moves any records it finds there into the WIP folder. A record the WIP folder

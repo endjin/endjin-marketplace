@@ -72,6 +72,9 @@ fixed in review before the release, kept here so the review record stands.
 - Failure reporting on every write: a batch whose write fails part way says
   what was recorded and what to send again, and a pane action the folder
   refuses says why in a toast and leaves the item as it was.
+- An archive, `~/.claude/wip/archive/`, for items closed over a week ago. They
+  leave the folder every session reads, up to 200 to a file, and are read only
+  when asked for. Changing or reopening one brings it back.
 
 ### Fixed
 

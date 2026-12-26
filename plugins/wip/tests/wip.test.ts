@@ -5094,3 +5094,235 @@ test('what a session writes is read back without being published again, and no i
   expect(reads).toHaveLength(1)
   expect(sets).toEqual([])
 })
+
+const ARCHIVE = '/home/t/.claude/wip/archive'
+
+// `count` items closed `age` ago, each already compacted to one record, their
+// ids `ar00ar00` and on; and the id of an open one beside them.
+const closedLong = (
+  held: ReturnType<typeof world>,
+  count = 20,
+  age = 8 * DAY,
+) => {
+  const at = held.clock.now() - age
+  const closedIds = Array.from({ length: count }, (_, index) => {
+    const nth = String(index).padStart(2, '0')
+
+    return `ar${nth}ar${nth}`
+  })
+
+  for (const [index, id] of closedIds.entries()) {
+    held.put(
+      `${id}.${(at + index).toString(36)}.whole.json`,
+      JSON.stringify({
+        id,
+        at: at + index,
+        sessionId: 'session-2',
+        set: { ...recorded(`Old ${id}`), status: 'done', resolution: 'Fixed.' },
+        note: '',
+        notes: [{ at: at - 1000, text: 'Looked into it.' }],
+        createdAt: at - 2000,
+        folds: [],
+      }),
+    )
+  }
+
+  held.elsewhere({ id: 'op01op01', set: recorded('Still open') })
+
+  return closedIds
+}
+
+// The archive's files, and the folder's records.
+const archived = (held: ReturnType<typeof world>) =>
+  [...held.files.keys()].filter(path => path.startsWith(`${ARCHIVE}/`))
+const live = (held: ReturnType<typeof world>) =>
+  [...held.files.keys()].filter(path => path.startsWith(`${DIR}/`))
+
+test('items closed over a week ago move to one archive file, which is read only when asked for', async ($, on) => {
+  const held = world(on)
+  const closedIds = closedLong(held)
+  await $.session.start(start)
+  const [first = ''] = closedIds
+  const before = await full($, first)
+  expect(before).toMatch('Looked into it.')
+  expect(live(held)).toHaveLength(21)
+
+  await held.clock.advance(5000)
+  expect(archived(held)).toHaveLength(1)
+  expect(live(held)).toHaveLength(1)
+
+  // Nothing reads it for the open items, however long the session goes on.
+  held.reads.length = 0
+  await held.clock.advance(MINUTE)
+  expect(String((await call($, 'list', {})).result)).toMatch('Still open')
+  expect(held.reads.filter(path => path.startsWith(ARCHIVE))).toEqual([])
+  expect(archived(held)).toHaveLength(1)
+
+  // Asked for, each item is there, whole.
+  const listed = String((await call($, 'list', { includeClosed: true })).result)
+  for (const id of closedIds) {
+    expect(listed).toMatch(id)
+  }
+  expect(await full($, first)).toBe(before)
+  expect(await full($, 'no00no00')).toMatch('No WIP item has the id')
+})
+
+test('fewer than twenty items due, or items closed under a week, stay in the folder', async ($, on) => {
+  const held = world(on)
+  closedLong(held, 19)
+  held.elsewhere({
+    id: 'rc09rc09',
+    at: held.clock.now() - 6 * DAY,
+    set: { ...recorded('Closed lately'), status: 'done' },
+  })
+  await $.session.start(start)
+  await held.clock.advance(MINUTE)
+
+  expect(archived(held)).toEqual([])
+  expect(live(held)).toHaveLength(21)
+})
+
+test('Show closed draws archived items, and Reopen brings one back to the folder', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  const [file = ''] = archived(held)
+  const text = held.files.get(file)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await rows(ui)).toHaveLength(1)
+  await ui.press({ key: 'closed' })
+  expect(await rows(ui)).toHaveLength(21)
+  await ui.press({ key: `open:${first}` })
+  await ui.press({ key: 'reopen' })
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'closed' })
+  expect(await rows(ui)).toHaveLength(2)
+  await ui.unmount()
+
+  // The archive is never rewritten; the folder's copy is the one that counts.
+  expect(held.files.get(file)).toBe(text)
+  expect(await full($, first)).toMatch('open)')
+  expect(await full($, first)).toMatch('Looked into it.')
+  await held.clock.advance(MINUTE)
+  expect(await full($, first)).toMatch('open)')
+})
+
+test('items archived while closed items are shown stay shown', async ($, on) => {
+  const held = world(on)
+  closedLong(held)
+  await $.session.start(start)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'closed' })
+  expect(await rows(ui)).toHaveLength(21)
+
+  // Archived while they are shown, they stay shown.
+  await held.clock.advance(10000)
+  expect(archived(held)).toHaveLength(1)
+  expect(await rows(ui)).toHaveLength(21)
+  await ui.unmount()
+})
+
+test('an update of archived items by id is taken, one that is on no list is skipped', async ($, on) => {
+  const held = world(on)
+  const [first = '', second = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+
+  const updated = await call($, 'update', {
+    items: [
+      { id: first, status: 'open', note: 'It came back.' },
+      { id: 'no00no00', status: 'done' },
+      { id: second, note: 'For the record.' },
+    ],
+  })
+  expect(String(updated.result)).toMatch('Updated 2 items')
+  expect(String(updated.result)).toMatch('skipped no00no00')
+  expect(await full($, first)).toMatch('It came back.')
+  expect(await full($, first)).toMatch('Looked into it.')
+  expect(await full($, second)).toMatch('done)')
+})
+
+test('a change another session makes to an item as it is archived brings the item back', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  expect(held.filesOf(first)).toHaveLength(0)
+
+  // Written by a session that still held the item in memory.
+  held.elsewhere({ id: first, set: { status: 'open' }, note: 'Not fixed.' })
+  await held.clock.advance(10000)
+
+  const listed = String((await call($, 'list', {})).result)
+  expect(listed).toMatch(`Old ${first}`)
+  expect(await full($, first)).toMatch('Not fixed.')
+  expect(await full($, first)).toMatch('Looked into it.')
+})
+
+test('an archive file that lands empty removes nothing, and the next poll writes it again', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  const before = await full($, first)
+  held.tearNext()
+
+  await held.clock.advance(5000)
+  expect(held.removals).toEqual([])
+  expect(live(held)).toHaveLength(21)
+
+  await held.clock.advance(5000)
+  expect(live(held)).toHaveLength(1)
+  expect(await full($, first)).toBe(before)
+})
+
+test('archived records the host will not remove are shown once, and go once the wait is over', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  held.failRemovals(20)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  expect(live(held)).toHaveLength(21)
+
+  const listed = String((await call($, 'list', { includeClosed: true })).result)
+  expect(listed.split(first)).toHaveLength(3)
+  await held.clock.advance(11 * MINUTE)
+  expect(live(held)).toHaveLength(1)
+  // The same items, so the same file.
+  expect(archived(held)).toHaveLength(1)
+})
+
+test('an archive that cannot be read is said so, and no item in it is called missing', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  const [file = ''] = archived(held)
+  held.lockReads(file.slice(ARCHIVE.length))
+
+  expect(await full($, first)).toMatch('may be missing here')
+  const updated = await call($, 'update', { id: first, status: 'open' })
+  expect(String(updated.deny)).toMatch('Nothing was recorded or changed')
+  expect(String((await call($, 'list', {})).result)).toMatch('Still open')
+
+  held.lockReads(undefined)
+  expect(await full($, first)).toMatch('Looked into it.')
+})
+
+test('a link to an archived item opens the pane on it', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  const ui = await reply($, 'terminal', `See ${first}.`)
+  const key = await keyOf(ui)
+  await held.clock.advance(5000)
+  expect(held.filesOf(first)).toHaveLength(0)
+
+  await ui.press({ key, link: { href: hrefTo(first) } })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await actions(pane)).toContain('reopen')
+  expect(held.toasts.some(text => text.includes('no longer'))).toBe(false)
+  await pane.unmount()
+  await ui.unmount()
+})
