@@ -110,6 +110,11 @@ const world = (
   // While set, every listing waits on it: the host is slow to list the folder.
   let held: Promise<void> | undefined
   let release: (() => void) | undefined
+  // The same for every write, and for every removal command.
+  let heldWrites: Promise<void> | undefined
+  let releaseWrites: (() => void) | undefined
+  let heldRemovals: Promise<void> | undefined
+  let releaseRemovals: (() => void) | undefined
   // How long, in real milliseconds, the host takes over each look at the
   // folder, each listing and each write: a slow mount.
   let lag = 0
@@ -194,6 +199,7 @@ const world = (
     return { value: text }
   })
   on('fs.write', async ($, e) => {
+    await heldWrites
     await slowly()
 
     if (spared > 0) {
@@ -217,8 +223,9 @@ const world = (
   // the next removals the host refuses.
   const removals: string[][] = []
   let unremovable = 0
-  on('process.run', ($, e) => {
+  on('process.run', async ($, e) => {
     removals.push([...e.argv])
+    await heldRemovals
     const ended = {
       stdout: '',
       stderr: '',
@@ -417,6 +424,24 @@ const world = (
       release?.()
       held = undefined
       release = undefined
+    },
+    holdWrites: () => {
+      heldWrites = new Promise<void>(resolve => {
+        releaseWrites = resolve
+      })
+    },
+    releaseWrites: () => {
+      releaseWrites?.()
+      heldWrites = undefined
+    },
+    holdRemovals: () => {
+      heldRemovals = new Promise<void>(resolve => {
+        releaseRemovals = resolve
+      })
+    },
+    releaseRemovals: () => {
+      releaseRemovals?.()
+      heldRemovals = undefined
     },
     // Each look at the folder, listing and write from now takes `ms` of real
     // time, as on a slow mount; 0 makes the host quick again. Kept under a
@@ -4664,7 +4689,7 @@ test('polls that come due while one is still listing the folder are skipped, not
   const before = listings.length
 
   holdListings()
-  await clock.advance(50000)
+  await clock.advance(25000)
   releaseListings()
   await clock.settle()
   expect(listings.length).toBe(before + 1)
@@ -4772,4 +4797,137 @@ test('/wip, pressing wip: and pressing an id open the pane at once while the fol
   await clock.settle()
   await ui.unmount()
   await bar.unmount()
+})
+
+test('an add, an update and a press are taken while the folder is slow to list, and stand once it answers', async ($, on) => {
+  const { files, ids, filesOf, toasts, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT, DECISION] })
+  const [a = '', b = ''] = ids()
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: `open:${b}` })
+  const written = files.size
+
+  holdListings()
+  const updated = call($, 'update', { id: a, status: 'in_progress' })
+  const added = call($, 'add', { items: [{ ...DEFECT, title: 'While slow' }] })
+  const pressed = ui.press({ key: 'done' })
+  await clock.advance(3000)
+  expect(String((await updated).result)).toBe(
+    `Updated ${a}: in progress, high priority.`,
+  )
+  expect(String((await added).result)).toMatch('While slow')
+  await pressed
+  expect(files.size).toBe(written + 3)
+  expect(filesOf(b)).toHaveLength(2)
+
+  // The listing begun before the writes does not name their files.
+  releaseListings()
+  await clock.settle()
+  const listed = String((await call($, 'list', {})).result)
+  expect(listed).toMatch('While slow')
+  expect(listed).toMatch(`${a} [defect, high, in progress`)
+  expect(listed).not.toMatch(b)
+  expect(toasts.filter(text => text.includes('While slow'))).toEqual([])
+  await ui.unmount()
+})
+
+test('an update of an item not read yet, while the folder is slow, is refused as such and changes nothing', async ($, on) => {
+  const { files, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  holdListings()
+  const updated = call($, 'update', { id: 'zz99zz99', status: 'done' })
+  await clock.advance(3000)
+  expect(String((await updated).deny)).toMatch('zz99zz99 has not been read yet')
+  expect(files.size).toBe(0)
+  releaseListings()
+})
+
+test('a write the folder does not finish is answered as one that may yet land, blocks no other call, and shows once it lands', async ($, on) => {
+  const { files, ids, clock, holdWrites, releaseWrites } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT, DECISION] })
+  const [a = '', b = ''] = ids()
+  const written = files.size
+
+  holdWrites()
+  const late = call($, 'update', { id: a, status: 'in_progress' })
+  await clock.advance(6000)
+  const answer = String((await late).deny)
+  expect(answer).toMatch('may yet be recorded')
+  expect(answer).not.toMatch('Nothing was')
+  expect(String((await call($, 'list', {})).result)).toMatch(b)
+
+  releaseWrites()
+  await clock.settle()
+  expect(files.size).toBe(written + 1)
+  await clock.advance(5000)
+  expect(String((await call($, 'list', {})).result)).toMatch(
+    `${a} [defect, high, in progress`,
+  )
+  expect(String((await call($, 'update', { id: b, status: 'done' })).result)).toMatch('done')
+})
+
+test('a session starts while the folder is slow to list, and its items show once it answers', async ($, on) => {
+  const { elsewhere, clock, holdListings, releaseListings } = world(on)
+  elsewhere({ id: 'sl11sl11', set: recorded('Read late') })
+  holdListings()
+  const started = $.session.start(start)
+  await clock.advance(3000)
+  await started
+
+  const early = call($, 'list', {})
+  await clock.advance(3000)
+  expect(String((await early).deny)).toMatch('has not been read yet')
+
+  releaseListings()
+  await clock.settle()
+  expect(String((await call($, 'list', {})).result)).toMatch('Read late')
+})
+
+test('a listing that never answers is given up after thirty seconds, and the next poll lists again', async ($, on) => {
+  const { listings, elsewhere, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  const before = listings.length
+  holdListings()
+  await clock.advance(5000)
+  expect(listings.length).toBe(before + 1)
+  await clock.advance(35000)
+  expect(listings.length).toBeGreaterThan(before + 1)
+  elsewhere({ id: 'hu11hu11', set: recorded('After the hang') })
+  releaseListings()
+  await clock.advance(5000)
+  expect(String((await call($, 'list', {})).result)).toMatch('After the hang')
+})
+
+test('a compaction whose removal hangs holds up no call and no poll', async ($, on) => {
+  const { elsewhere, removals, listings, clock, holdRemovals, releaseRemovals } = world(on)
+  const at = clock.now() - 3 * 60 * MINUTE
+  elsewhere({ id: 'cp11cp11', at, set: recorded('Closed long ago') })
+  elsewhere({ id: 'cp11cp11', at: at + 1000, set: { status: 'done' } })
+  await $.session.start(start)
+  holdRemovals()
+  await clock.advance(5000)
+  expect(removals).toHaveLength(1)
+
+  const before = listings.length
+  expect(
+    String((await call($, 'add', { items: [DEFECT] })).result),
+  ).toMatch(DEFECT.title)
+  await clock.advance(5000)
+  expect(listings.length).toBe(before + 2)
+  expect(removals).toHaveLength(1)
+  releaseRemovals()
+  await clock.settle()
+})
+
+test('a surface that joins while the folder is slow to list is not held up', async ($, on) => {
+  const { statuses, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  holdListings()
+  await clock.advance(5000)
+  await $.session.attach(phone('p1'))
+  expect(statuses.at(-1)).toMatch('1 open')
+  releaseListings()
 })

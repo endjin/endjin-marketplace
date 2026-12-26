@@ -80,6 +80,13 @@ fixed in review before the release, kept here so the review record stands.
   opening the pane. The pane opens at once from the items as last read.
 - `mcp__wip__list` waited as long as the folder took. After three seconds it
   answers with the items as last read and says they may be out of date.
+- Claude's calls, presses in the pane, compaction and the folder's reads waited in
+  one queue, so one slow or hung disk call held up everything. Records are now
+  written apart from the reads, compaction runs beside both, a wait for the
+  folder ends after three seconds and one for a write after six, and a hung
+  listing is given up after thirty.
+- A session's first prompt waited for the whole folder to be read, one record
+  at a time. It waits three seconds at most, and records are read 32 at a time.
 - A record whose read failed once, as while another process held the file, was
   passed over for the rest of the session. It is read again on the next
   listing, and its item is not compacted meanwhile.

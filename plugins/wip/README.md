@@ -121,7 +121,11 @@ finds a change, the session writes, or you send a prompt; the marks for new item
 age of a claim still move on the five-second poll, which reads no file for them. A poll that comes
 due while another is still running is skipped. When the folder is slow, the pane opens at once with
 the items as last read, and `mcp__wip__list` answers with them after three seconds, saying they may
-be out of date; an `add` or an `update` waits for the folder. When none of
+be out of date. An `add`, an `update` or a press in the pane waits three seconds too, then writes its
+record from the items as last read, so an `add` made then can repeat an item another session has
+just recorded. A write not finished after six seconds is answered as one that may yet be recorded.
+A session starts after three seconds at most and reads the rest behind the first prompt, and a
+listing that has not answered after thirty seconds is given up and tried again. When none of
 `CLAUDE_CONFIG_DIR`, `USERPROFILE` and `HOME` is set, an empty value counting as unset, there is
 no folder: the session logs why, and Claude's calls are refused, saying nothing was recorded.
 The same refusal answers a call when the folder cannot be read or written. An `add` of several
@@ -137,7 +141,7 @@ the same field the later one wins.
 The folder is kept small by compaction. A closed item that has rested for an hour has its records
 folded into one file, which names the files it replaces, and those are removed; a session that
 sees both folds the item once. A change made meanwhile, which the compacted file does not name,
-still applies after it. Three items are compacted a poll, the compacted file is written before
+still applies after it. Three items are compacted a poll, beside the other work so a slow removal holds up nothing, the compacted file is written before
 anything is removed, and a removal the file system refuses is tried again ten minutes later. The
 removal runs `rm -f`, or `del` on Windows, since the engine's own file calls cannot remove a
 file; a host without either leaves the files in place, read as before.

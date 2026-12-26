@@ -27,9 +27,19 @@ const POLL_MS = 5000
 // The other checks of a poll, which read no file, run on every one.
 const IDLE_POLLS = 12
 const SLOW_EVERY = 6
-// How long Claude's listing, `/wip` or a press waits for the folder before it
-// goes on with the items as last read. The read itself goes on.
+// How long a call, a press or the session's start waits for the folder to be
+// read before it goes on with the items as last read. The read itself goes on.
 const SYNC_WAIT_MS = 3000
+// How long one record's write is waited for. With the wait above it stays under
+// the ten seconds a press, and on older engines a tool call, may take.
+const WRITE_WAIT_MS = 6000
+// How long the folder's listing, or one batch of reads, may take before it is
+// taken for hung and given up, so the next poll can try again.
+const HUNG_MS = 30000
+// The records read at one time.
+const READ_MAX = 32
+// Said of a write still running when it is no longer waited for.
+const LATE_WRITE = 'the write is still running and may yet be recorded'
 const BATCH_MAX = 50
 const TITLE_MAX = 200
 const OPTIONS_MAX = 9
@@ -182,11 +192,12 @@ let knownIds: ReadonlySet<string> = new Set()
 let home = ''
 let hasLoaded = false
 let lastAt = 0
-let queue: Promise<unknown> = Promise.resolve()
 let polling: Timer | undefined
 // Whether a poll is queued or running: one that comes due meanwhile is skipped,
 // so polls never pile up in the queue ahead of a call.
 let isPolling = false
+// Whether a compaction is running: one at a time, beside the queues.
+let isCompacting = false
 // Set at session start until a band drawing says whether its surface docks a
 // pane: the pane opens unasked only where it would sit beside the transcript.
 let isOpening = false
@@ -199,6 +210,8 @@ let compactAfter = 0
 // Files a removal this session ran reported gone: one that is listed again
 // is not removed again, so a file the host holds on to costs no more commands.
 const swept = new Set<string>()
+// The items this session recorded: never announced as another session's.
+const minted = new Set<string>()
 
 // Listings of the folder finished so far: a call that waited in line reads
 // whether one finished meanwhile, and takes it as its own.
@@ -216,26 +229,44 @@ type Turn = {
 const abandoned = (): Error =>
   new Error('the call was given up before its turn came')
 
-// Reads and writes of the folder run one at a time within this session.
-// Across sessions nothing needs a lock: every write is a new file.
+// A line of work run one piece at a time, in the order asked for, a piece that
+// fails holding up none after it.
+const line = () => {
+  let last: Promise<unknown> = Promise.resolve()
+
+  return <T,>(work: () => Promise<T>): Promise<T> => {
+    const run = last.then(work, work)
+    last = run.catch(() => undefined)
+
+    return run
+  }
+}
+
+// Three lines, so a slow folder holds up what must read it and nothing else.
+// Reads of the folder; writes of records, each a new file, which need no
+// listing to have finished; and writes of the state, which touch no file. A
+// piece in the first or second may wait for one in the third, never the other
+// way about, nor for one in its own.
 //
-// A call whose dispatch the person interrupted has been answered already, so
-// its work is not run: `signal` is the hook's `next.signal`. An engine that
-// meters a hook on its own plugin's tool (2.1.334 did, 2.1.358 does not) also
-// aborts it when the wait here outlasts the hook's budget.
+// Across sessions nothing needs a lock: every write is a new file.
+const inReading = line()
+const inWriting = line()
+const inPublishing = line()
+
+// Reads the folder in its turn. A call whose dispatch the person interrupted
+// has been answered already, so its work is not run: `signal` is the hook's
+// `next.signal`.
 const inTurn = <T,>(
   work: (turn: Turn) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> => {
   const before = listed
-  const start = (): Promise<T> =>
+
+  return inReading(() =>
     signal?.aborted === true
       ? Promise.reject(abandoned())
-      : work({ isListed: listed > before })
-  const run = queue.then(start, start)
-  queue = run.catch(() => undefined)
-
-  return run
+      : work({ isListed: listed > before }),
+  )
 }
 
 const clean = (text: unknown, limit: number): string =>
@@ -842,10 +873,16 @@ const why = (error: unknown, call: string): string => {
 const refuse = (
   _: unknown,
   __: unknown,
-  next: { error: { message?: string } },
-) => ({
-  deny: `The WIP list could not be read or written: ${reason(next.error.message ?? 'it did not answer in time')}. Nothing was recorded or changed.`,
-})
+  next: { error: { kind: 'throw' | 'timeout'; message?: string } },
+) => {
+  const said = reason(next.error.message ?? 'it did not answer in time')
+  // Out of time, a write may have been under way.
+  const isUnsure = next.error.kind === 'timeout' || said.includes(LATE_WRITE)
+
+  return {
+    deny: `The WIP list could not be read or written: ${said}. ${isUnsure ? 'Check with mcp__wip__list before sending it again.' : 'Nothing was recorded or changed.'}`,
+  }
+}
 
 // The record a file holds, undefined when its text is not one. Rejects when
 // the file cannot be read, which says nothing of what it holds.
@@ -982,7 +1019,12 @@ const flag = async ($: EngineInterface): Promise<void> => {
   $.ui.status(counts.open === 0 || isBanded ? undefined : spell(counts, false))
 }
 
-const publish = async ($: EngineInterface): Promise<WipItem[]> => {
+// Brings the state level with `records`, and resolves the items. In a line of
+// its own, so of two asked for at once the later writes the later items.
+const publish = ($: EngineInterface): Promise<WipItem[]> =>
+  inPublishing(() => publishNow($))
+
+const publishNow = async ($: EngineInterface): Promise<WipItem[]> => {
   const all = fold()
   const now = await $.clock.now()
   await update($, items, () => all)
@@ -1013,6 +1055,29 @@ const publish = async ($: EngineInterface): Promise<WipItem[]> => {
   return all
 }
 
+// Waits for `work` up to `most` milliseconds, and says whether it finished in
+// time. Rejects as `work` does, when it does in time; late, it goes on
+// unwatched.
+const inTime = async (
+  $: EngineInterface,
+  work: Promise<unknown>,
+  most = SYNC_WAIT_MS,
+): Promise<boolean> => {
+  const stop = new AbortController()
+  const done = work.then(() => true)
+  // A host that refuses the timer leaves the wait without a limit.
+  const late = $.clock.sleep(most, { signal: stop.signal }).then(
+    () => false,
+    () => done,
+  )
+
+  try {
+    return await Promise.race([done, late])
+  } finally {
+    stop.abort()
+  }
+}
+
 // Writes one change as a file of its own. Its name carries 8 random
 // characters, so no session's write lands on another's, and its time is past
 // every record of the item this session has read, so it folds after them.
@@ -1036,14 +1101,26 @@ const append = async (
     set,
     note,
   }
-  await $.fs.write(
-    `${await folder($)}/${name}`,
-    `${JSON.stringify(change, null, 2)}\n`,
-  )
-  records.set(name, { stamp: '', change })
-  folded = undefined
-  idle = 0
+  // One that lands after it was given up is a record like any other.
+  const writing = $.fs
+    .write(
+      `${await folder($)}/${name}`,
+      `${JSON.stringify(change, null, 2)}\n`,
+    )
+    .then(() => {
+      records.set(name, { stamp: '', change })
+      folded = undefined
+      idle = 0
+    })
+
+  if (!(await inTime($, writing, WRITE_WAIT_MS))) {
+    throw new Error(LATE_WRITE)
+  }
 }
+
+// The folder's entries, none when it is not there yet.
+const entriesOf = async ($: EngineInterface, dir: string) =>
+  (await $.fs.exists(dir)) ? await $.fs.list(dir) : []
 
 // Brings `records` level with the folder, which every session writes to, and
 // the state level with `records`; resolves whether anything changed. Without
@@ -1054,12 +1131,26 @@ const level = async (
   isListing = true,
 ): Promise<boolean> => {
   const dir = await folder($)
-  const entries =
-    isListing && (await $.fs.exists(dir)) ? await $.fs.list(dir) : []
+  // Records written while the listing runs are not in it, and are not gone.
+  const known = [...records.keys()]
+  let entries: Awaited<ReturnType<typeof entriesOf>> = []
+
+  if (isListing) {
+    const listing = entriesOf($, dir)
+
+    if (!(await inTime($, listing, HUNG_MS))) {
+      throw new Error('the folder had not been listed after thirty seconds')
+    }
+
+    entries = await listing
+  }
+
   const names = new Set<string>()
   const failed = new Set<string>()
   const before = new Set(fold().map(one => one.id))
   let hasChanged = !hasLoaded
+
+  const changed: { name: string; stamp: string }[] = []
 
   for (const entry of entries) {
     if (entry.kind !== 'file' || !entry.name.endsWith('.json')) {
@@ -1070,36 +1161,51 @@ const level = async (
     const stamp = `${entry.mtimeMs}:${entry.size}`
 
     if (
-      records.get(entry.name)?.stamp === stamp ||
-      unreadable.get(entry.name) === stamp
+      records.get(entry.name)?.stamp !== stamp &&
+      unreadable.get(entry.name) !== stamp
     ) {
-      continue
+      changed.push({ name: entry.name, stamp })
     }
-
-    let found: WipChange | undefined
-
-    try {
-      found = await load($, `${dir}/${entry.name}`)
-    } catch {
-      failed.add(entry.name)
-      continue
-    }
-
-    if (found === undefined) {
-      // Half-written, or not a record: read again once the file changes.
-      unreadable.set(entry.name, stamp)
-      continue
-    }
-
-    unreadable.delete(entry.name)
-    records.set(entry.name, { stamp, change: found })
-    folded = undefined
-    hasChanged = true
   }
 
-  for (const name of [...records.keys()]) {
-    if (isListing && !names.has(name)) {
-      records.delete(name)
+  for (let from = 0; from < changed.length; from += READ_MAX) {
+    const batch = changed.slice(from, from + READ_MAX)
+    // What each read came to; one that failed, or hangs, has no entry.
+    const found = new Map<string, { change: WipChange | undefined }>()
+    await inTime(
+      $,
+      Promise.all(
+        batch.map(({ name }) =>
+          load($, `${dir}/${name}`).then(
+            change => {
+              found.set(name, { change })
+            },
+            () => undefined,
+          ),
+        ),
+      ),
+      HUNG_MS,
+    )
+
+    for (const { name, stamp } of batch) {
+      const one = found.get(name)
+
+      if (one === undefined) {
+        failed.add(name)
+      } else if (one.change === undefined) {
+        // Half-written, or not a record: read again once the file changes.
+        unreadable.set(name, stamp)
+      } else {
+        unreadable.delete(name)
+        records.set(name, { stamp, change: one.change })
+        folded = undefined
+        hasChanged = true
+      }
+    }
+  }
+
+  for (const name of known) {
+    if (isListing && !names.has(name) && records.delete(name)) {
       folded = undefined
       hasChanged = true
     }
@@ -1142,7 +1248,9 @@ const level = async (
   }
 
   if (hasChanged) {
-    const arrived = (await publish($)).filter(one => !before.has(one.id))
+    const arrived = (await publish($)).filter(
+      one => !before.has(one.id) && !minted.has(one.id),
+    )
     const first = arrived[0]
 
     if (hasLoaded && first !== undefined) {
@@ -1160,35 +1268,17 @@ const level = async (
 }
 
 // Brings the state level with the folder: lists it, unless a listing finished
-// while the call waited its turn.
-const sync = ($: EngineInterface, signal?: AbortSignal): Promise<void> =>
-  inTurn(turn => level($, !turn.isListed).then(() => undefined), signal)
+// while the call waited its turn, and resolves whether one had.
+const sync = ($: EngineInterface, signal?: AbortSignal): Promise<boolean> =>
+  inTurn(async turn => {
+    await level($, !turn.isListed)
 
-// Waits for `work` up to SYNC_WAIT_MS, and says whether it finished in time.
-// Rejects as `work` does, when it does in time; late, it goes on unwatched.
-const inTime = async (
-  $: EngineInterface,
-  work: Promise<unknown>,
-): Promise<boolean> => {
-  const stop = new AbortController()
-  const done = work.then(() => true)
-  // A host that refuses the timer leaves the wait without a limit.
-  const late = $.clock
-    .sleep(SYNC_WAIT_MS, { signal: stop.signal })
-    .then(
-      () => false,
-      () => done,
-    )
-
-  try {
-    return await Promise.race([done, late])
-  } finally {
-    stop.abort()
-  }
-}
+    return turn.isListed
+  }, signal)
 
 // One poll: the folder listed, or while idle on every SLOW_EVERY-th poll
-// alone, then the compaction. Runs inside the queue.
+// alone, then the compaction. Runs in the reading line, the compaction beside
+// it: what it writes and removes is as safe beside a read as another session's.
 const poll = async ($: EngineInterface): Promise<void> => {
   skipped += 1
   const isListing = idle < IDLE_POLLS || skipped >= SLOW_EVERY
@@ -1201,7 +1291,15 @@ const poll = async ($: EngineInterface): Promise<void> => {
 
   if (isListing) {
     idle = hasChanged ? 0 : idle + 1
-    await compact($)
+
+    if (!isCompacting) {
+      isCompacting = true
+      void compact($)
+        .catch(() => undefined)
+        .finally(() => {
+          isCompacting = false
+        })
+    }
   }
 }
 
@@ -1320,8 +1418,8 @@ const migrate = async ($: EngineInterface): Promise<number> => {
 // meanwhile is unlikely, and a change it does make folds after the compacted
 // record or stands in a file of its own. The compacted file is written first,
 // so a session that sees it beside the files it replaces, or a removal that
-// fails part way, reads the item as it was. Runs inside the queue, after
-// `level`.
+// fails part way, reads the item as it was. Runs outside the lines, one at a
+// time, so a removal that hangs holds up nothing.
 const compact = async ($: EngineInterface): Promise<void> => {
   const now = await $.clock.now()
 
@@ -1429,28 +1527,36 @@ type Edited = {
   isMissing: boolean
 }
 
-// Changes items as the folder holds them now, each in order, in one turn:
-// the folder listed once, one record written per change, the state published
+// Changes items, each in order: the folder listed once, or its items taken as
+// last read when it is slow, one record written per change, the state published
 // once. Resolves what each came to, and the reason the first write to fail
 // gave, '' when none: the changes after it are not tried. With nothing written
 // before the failure the call rejects with it.
-const editMany = (
+const editMany = async (
   $: EngineInterface,
   edits: readonly Edit[],
   signal?: AbortSignal,
-): Promise<{ outcomes: Edited[]; failure: string }> =>
-  inTurn(async turn => {
-    await level($, !turn.isListed)
+): Promise<{ outcomes: Edited[]; failure: string }> => {
+  const missing = () =>
+    edits.filter(one => !fold().some(item => item.id === one.id))
+  const reading = sync($, signal)
+  let isLate = !(await inTime($, reading))
 
-    // An id not among the records may be an item another session recorded
-    // since the listing this call took as its own: listed once, now.
-    if (
-      turn.isListed &&
-      edits.some(one => !fold().some(item => item.id === one.id))
-    ) {
-      await level($)
-    }
+  // An id not among the records may be an item another session recorded
+  // since the listing this call took as its own: listed once, now.
+  if (!isLate && missing().length > 0 && (await reading)) {
+    isLate = !(await inTime($, sync($, signal)))
+  }
 
+  if (isLate && missing().length > 0) {
+    throw new Error(
+      `the folder is slow to answer, and ${missing()
+        .map(one => one.id)
+        .join(', ')} has not been read yet`,
+    )
+  }
+
+  return inWriting(async () => {
     if (signal?.aborted === true) {
       throw abandoned()
     }
@@ -1495,9 +1601,10 @@ const editMany = (
     }
 
     return { outcomes, failure }
-  }, signal)
+  })
+}
 
-// Changes one item as the folder holds it now, and resolves the item as it
+// Changes one item as `editMany` does, and resolves the item as it
 // then stands; undefined when no item has the id.
 const edit = async (
   $: EngineInterface,
@@ -1511,16 +1618,18 @@ const edit = async (
   return outcomes[0]?.item
 }
 
-const add = (
+const add = async (
   $: EngineInterface,
   drafts: readonly unknown[],
   signal?: AbortSignal,
-): Promise<{ text: string; recorded: number; hasFailed: boolean }> =>
-  inTurn(async turn => {
-    // Level first: an item another session closed since the last poll is no
-    // twin, and one it opened is. A listing that finished while this call
-    // waited is as fresh as the poll's.
-    await level($, !turn.isListed)
+): Promise<{ text: string; recorded: number; hasFailed: boolean }> => {
+  // Level first: an item another session closed since the last poll is no
+  // twin, and one it opened is. A folder slow to answer is not waited for:
+  // better a twin recorded twice than an item lost.
+  await inTime($, sync($, signal))
+
+  return inWriting(async () => {
+    await place($)
 
     if (signal?.aborted === true) {
       throw abandoned()
@@ -1549,7 +1658,10 @@ const add = (
         }
 
         const after = drafts.length - index - 1
-        failure = `The WIP list could not be written: ${reason(error)}. Not recorded: "${fit(title, 60)}"${after === 0 ? '' : ` and the ${after === 1 ? 'item' : `${after} items`} after it`}. Send ${after === 0 ? 'it' : 'those'} again; what is listed here needs no resending.`
+        const others = `the ${after === 1 ? 'item' : `${after} items`} after it`
+        failure = reason(error).includes(LATE_WRITE)
+          ? `"${fit(title, 60)}" was not confirmed: ${LATE_WRITE}. Check with mcp__wip__list before sending it again.${after === 0 ? '' : ` Not recorded: ${others}. Send ${after === 1 ? 'it' : 'those'} again.`}`
+          : `The WIP list could not be written: ${reason(error)}. Not recorded: "${fit(title, 60)}"${after === 0 ? '' : ` and ${others}`}. Send ${after === 0 ? 'it' : 'those'} again; what is listed here needs no resending.`
 
         return false
       }
@@ -1664,6 +1776,7 @@ const add = (
         id = token(8)
       }
 
+      minted.add(id)
       const isWritten = await write(
         index,
         title,
@@ -1706,7 +1819,8 @@ const add = (
       recorded,
       hasFailed: false,
     }
-  }, signal)
+  })
+}
 
 const describe = (item: WipItem): string =>
   [
@@ -1755,7 +1869,9 @@ const change = async (
 
   if (failure !== '') {
     $.ui.toast(
-      `WIP: ${id} was not changed (${failure}). Press the action again.`,
+      failure.includes(LATE_WRITE)
+        ? `WIP: ${id} is not changed yet: ${LATE_WRITE}.`
+        : `WIP: ${id} was not changed (${failure}). Press the action again.`,
       { timeoutMs: 10000 },
     )
   }
@@ -2095,25 +2211,31 @@ export const register: Register = on => {
       },
     })
 
-    try {
-      const moved = await inTurn(() => migrate($))
+    const moving = inTurn(async () => {
+      const migration = migrate($)
+
+      if (!(await inTime($, migration, HUNG_MS))) {
+        throw new Error('it had not finished after thirty seconds')
+      }
+
+      const moved = await migration
 
       if (moved > 0) {
         $.ui.toast(
           `WIP: moved ${moved} ${moved === 1 ? 'record' : 'records'} from the backlog folder`,
         )
       }
-    } catch (error) {
+    }).catch((error: unknown) => {
       $.ui.log(
         `wip: could not move the records from the backlog folder: ${reason(error)}`,
       )
-    }
-
-    try {
-      await sync($)
-    } catch (error) {
+    })
+    const reading = sync($).catch((error: unknown) => {
       $.ui.log(`wip: could not read the WIP folder: ${reason(error)}`)
-    }
+    })
+
+    // The first prompt waits for this hook: a slow folder is read behind it.
+    await inTime($, Promise.all([moving, reading]))
 
     // One poll at a time: a session that starts again with the module still
     // loaded does not add a second.
@@ -2140,7 +2262,7 @@ export const register: Register = on => {
   // A surface that joins or leaves changes where the counts are shown.
   on('session.attach', async ($, e, next) => {
     const attached = await next(e)
-    await inTurn(() => flag($))
+    await inPublishing(() => flag($))
 
     return attached
   })
@@ -2150,7 +2272,7 @@ export const register: Register = on => {
 
     // One that leaves as the session ends leaves no line to set.
     if (e.reason === 'detach') {
-      await inTurn(() => flag($))
+      await inPublishing(() => flag($))
     }
 
     return detached
@@ -2442,7 +2564,7 @@ export const register: Register = on => {
 
       if (failure !== '') {
         return {
-          deny: `The WIP list could not be written: ${failure}. Not changed: ${untried.map(one => one.id).join(', ')}. Send ${untried.length === 1 ? 'it' : 'those'} again; what is listed here needs no resending.\nChanged before the failure:\n${lines.join('\n')}`,
+          deny: `The WIP list could not be written: ${failure}. Not changed: ${untried.map(one => one.id).join(', ')}. ${failure.includes(LATE_WRITE) ? `Check ${untried[0]?.id} with mcp__wip__list before sending it again; send any others again` : `Send ${untried.length === 1 ? 'it' : 'those'} again`}; what is listed here needs no resending.\nChanged before the failure:\n${lines.join('\n')}`,
         }
       }
 
