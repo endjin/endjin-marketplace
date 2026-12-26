@@ -73,6 +73,16 @@ fixed in review before the release, kept here so the review record stands.
 
 ### Fixed
 
+- Polls piled up when the folder took over five seconds to list, each listing
+  it again, and every call and press waited behind them. A poll that comes due
+  while one is queued or running is skipped.
+- `/wip`, the `wip:` button and a pressed id waited for the folder before
+  opening the pane. The pane opens at once from the items as last read.
+- `mcp__wip__list` waited as long as the folder took. After three seconds it
+  answers with the items as last read and says they may be out of date.
+- A record whose read failed once, as while another process held the file, was
+  passed over for the rest of the session. It is read again on the next
+  listing, and its item is not compacted meanwhile.
 - Tool calls that waited in the plugin's queue behind a slow folder listing
   outran their budget, were answered as not in time, then ran anyway and had
   the host end the plugin as a runaway. A call given up by the host is no

@@ -118,7 +118,10 @@ when that is set). Every session with the plugin enabled reads and writes that f
 it every five seconds, and shows a toast when another session adds an item. After a minute of
 polls that find nothing new, the folder is re-read every thirty seconds instead, until a re-read
 finds a change, the session writes, or you send a prompt; the marks for new items and for the
-age of a claim still move on the five-second poll, which reads no file for them. When none of
+age of a claim still move on the five-second poll, which reads no file for them. A poll that comes
+due while another is still running is skipped. When the folder is slow, the pane opens at once with
+the items as last read, and `mcp__wip__list` answers with them after three seconds, saying they may
+be out of date; an `add` or an `update` waits for the folder. When none of
 `CLAUDE_CONFIG_DIR`, `USERPROFILE` and `HOME` is set, an empty value counting as unset, there is
 no folder: the session logs why, and Claude's calls are refused, saying nothing was recorded.
 The same refusal answers a call when the folder cannot be read or written. An `add` of several

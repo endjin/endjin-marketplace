@@ -31,6 +31,7 @@ const BAND = {
   viewport: FULLSCREEN,
   props: {
     hasSurvey: false,
+    isCollapsed: false,
     isWorking: false,
     maxRows: 10,
     bodyColumns: 80,
@@ -120,6 +121,9 @@ const world = (
   // How many of the next writes the folder takes before it refuses the ones
   // after them, and how many of those it refuses.
   let spared = 0
+  // The end of the name of each file whose reads fail for now: a lock another
+  // process holds, which passes.
+  let locked: string | undefined
   let refusing = 0
   // The clients attached to the session, the terminal's own first.
   const roster = (setting.surfaces ?? ['terminal']).map((surface, index) => ({
@@ -176,6 +180,11 @@ const world = (
   })
   on('fs.read', ($, e) => {
     reads.push(posix(e.path))
+
+    if (locked !== undefined && posix(e.path).endsWith(locked)) {
+      throw new Error('EBUSY: resource busy or locked')
+    }
+
     const text = files.get(posix(e.path))
 
     if (text === undefined) {
@@ -392,6 +401,10 @@ const world = (
     },
     failListing: (times: number) => {
       failing = times
+    },
+    // Reads of files whose name ends so fail from now; undefined ends it.
+    lockReads: (ending: string | undefined) => {
+      locked = ending
     },
     // Every listing from now waits until `releaseListings`, as on a slow
     // mount; the listings begun meanwhile are counted as they begin.
@@ -1874,7 +1887,7 @@ test('Back returns to the list, and an item open in detail that leaves the folde
   await ui.unmount()
 })
 
-test('on a surface with no text field the detail view offers its buttons and no Direct', async ($, on) => {
+test('on a phone the detail view offers its buttons and Direct', async ($, on) => {
   const { ids } = world(on)
   await $.session.start(start)
   await call($, 'add', { items: [DEFECT] })
@@ -1891,7 +1904,7 @@ test('on a surface with no text field the detail view offers its buttons and no 
     'raise',
     'lower',
   ])
-  expect(await ui.find({ key: 'direct' })).toBeUndefined()
+  expect(await ui.find({ key: 'direct' })).toBeDefined()
   expect(await ui.find({ type: 'Markdown' })).toBeDefined()
   await ui.unmount()
 })
@@ -3870,7 +3883,7 @@ test('the first block of a reply draws its bullet, and a later block lines up be
   await later.unmount()
 })
 
-test('pressing the id of an item that has left the WIP list says so, and opens nothing', async ($, on) => {
+test('pressing the id of an item that has left the WIP list says so, and shows the list', async ($, on) => {
   const { files, filesOf, opened, toasts, done } = await three($, on)
   const ui = await reply($, 'terminal', `See ${done}.`)
   const key = await keyOf(ui)
@@ -3883,7 +3896,11 @@ test('pressing the id of an item that has left the WIP list says so, and opens n
 
   await ui.press({ key, link: { href: hrefTo(done) } })
   expect(toasts.at(-1)).toBe(`WIP: ${done} is no longer on the WIP list`)
-  expect(opened).toHaveLength(before)
+  // The pane opened from memory, before the folder was read.
+  expect(opened).toHaveLength(before + 1)
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ key: 'back' })).toBeUndefined()
+  await pane.unmount()
 
   // The read the press made has taken its link away.
   expect(await leaves(ui)).toBe(true)
@@ -4618,31 +4635,141 @@ test('calls that queue behind a listing take it as their own, and list no more',
   expect(files.size).toBe(written + 3)
 })
 
-test('an update whose turn comes after its budget ran out was answered as not in time, and writes nothing', { timeoutMs: 40000 }, async ($, on) => {
-  const { files, ids, filesOf, slowHost } = world(on)
+test('an update that waits its turn behind a slow one is taken, not refused, however long it waits', { timeoutMs: 40000 }, async ($, on) => {
+  const { files, ids, slowHost } = world(on)
   await $.session.start(start)
   await call($, 'add', { items: [DEFECT, DECISION] })
   const [a = '', b = ''] = ids()
   const written = files.size
 
   // The first call's look at the folder, listing and write take twelve
-  // seconds between them, none of its own: the engine stops a hook's clock
-  // for its `$` calls. The second waits its turn for longer than a hook's
-  // budget, in real time, and the engine answers for it meanwhile.
+  // seconds between them, longer than a hook's budget. The engine meters no
+  // hook on a tool its own plugin registered, so the second waits it out.
   slowHost(4000)
   const first = call($, 'update', { id: a, status: 'in_progress' })
-  const second = await call($, 'update', { id: b, status: 'in_progress' })
-  slowHost(0)
-  expect(second).toEqual({
-    deny: 'The WIP list could not be read or written: it did not answer in time. Nothing was recorded or changed.',
-  })
-
+  const second = call($, 'update', { id: b, status: 'in_progress' })
   expect(String((await first).result)).toBe(
     `Updated ${a}: in progress, high priority.`,
   )
-  // The second's turn has come and gone by the time a later call answers.
-  await call($, 'list', {})
-  expect(files.size).toBe(written + 1)
-  expect(filesOf(b)).toHaveLength(1)
-  expect(await full($, b)).toMatch('(decision, critical priority, open)')
+  slowHost(0)
+  expect(String((await second).result)).toBe(
+    `Updated ${b}: in progress, critical priority.`,
+  )
+  expect(files.size).toBe(written + 2)
+})
+
+test('polls that come due while one is still listing the folder are skipped, not queued', async ($, on) => {
+  const { listings, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  const before = listings.length
+
+  holdListings()
+  await clock.advance(50000)
+  releaseListings()
+  await clock.settle()
+  expect(listings.length).toBe(before + 1)
+
+  // The next poll due runs as ever.
+  await clock.advance(5000)
+  expect(listings.length).toBe(before + 2)
+})
+
+test('a poll that fails does not stop the ones after it', async ($, on) => {
+  const { listings, clock, failListing } = world(on)
+  await $.session.start(start)
+  const before = listings.length
+
+  failListing(1)
+  await clock.advance(10000)
+  expect(listings.length).toBe(before + 2)
+})
+
+test('a record whose read fails is read again on the next poll, and shows once it can be', async ($, on) => {
+  const { elsewhere, lockReads, clock } = world(on)
+  elsewhere({ id: 'lk11lk11', set: recorded('Locked for a moment') })
+  lockReads('.json')
+  await $.session.start(start)
+  expect(String((await call($, 'list', {})).result)).toBe(
+    'The WIP list has no matching items.',
+  )
+
+  lockReads(undefined)
+  await clock.advance(5000)
+  expect(String((await call($, 'list', {})).result)).toMatch(
+    'Locked for a moment',
+  )
+})
+
+test('a closed item is not compacted while one of its records cannot be read', async ($, on) => {
+  const { files, filesOf, elsewhere, lockReads, clock } = world(on)
+  const at = clock.now() - 3 * 60 * MINUTE
+  elsewhere({ id: 'lk22lk22', at, set: recorded('Closed with a note') })
+  elsewhere({ id: 'lk22lk22', at: at + 1000, set: { status: 'done' } })
+  elsewhere({ id: 'lk22lk22', at: at + 500, set: {}, note: 'Do not lose me' })
+  const noted = [...files].find(([, text]) => text.includes('Do not lose me'))
+  lockReads(noted?.[0] ?? 'none')
+  await $.session.start(start)
+  await clock.advance(10000)
+  expect(filesOf('lk22lk22')).toHaveLength(3)
+
+  lockReads(undefined)
+  await clock.advance(10000)
+  expect(filesOf('lk22lk22')).toHaveLength(1)
+  expect(await full($, 'lk22lk22')).toMatch('Do not lose me')
+})
+
+test('Claude is given the items as last read, and told so, when the folder is slow to list', async ($, on) => {
+  const { ids, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  const id = ids()[0] ?? ''
+
+  holdListings()
+  const listed = call($, 'list', {})
+  const one = call($, 'list', { id })
+  await clock.advance(3000)
+  for (const answer of [await listed, await one]) {
+    expect(String(answer.result)).toMatch('may be out of date')
+    expect(String(answer.result)).toMatch(DEFECT.title)
+  }
+  releaseListings()
+  await clock.settle()
+
+  expect(String((await call($, 'list', {})).result)).not.toMatch('out of date')
+})
+
+test('/wip, pressing wip: and pressing an id open the pane at once while the folder is slow to list', async ($, on) => {
+  const { opened, open, clock, holdListings, releaseListings } = await three($, on)
+  const bar = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const ui = await reply($, 'terminal', `See ${open}.`)
+  const key = await keyOf(ui)
+  holdListings()
+
+  let before = opened.length
+  const pressed = ui.press({ key, link: { href: hrefTo(open) } })
+  await clock.settle()
+  expect(opened).toHaveLength(before + 1)
+  await clock.advance(3000)
+  await pressed
+
+  // Closes the pane, then opens it.
+  await bar.press({ key: 'toggle' })
+  before = opened.length
+  const toggled = bar.press({ key: 'toggle' })
+  await clock.settle()
+  expect(opened).toHaveLength(before + 1)
+  await clock.advance(3000)
+  await toggled
+
+  before = opened.length
+  const ran = slashWip($)
+  await clock.settle()
+  expect(opened).toHaveLength(before + 1)
+  await clock.advance(3000)
+  expect((await ran).text).toMatch('slow to answer')
+
+  releaseListings()
+  await clock.settle()
+  await ui.unmount()
+  await bar.unmount()
 })

@@ -27,6 +27,9 @@ const POLL_MS = 5000
 // The other checks of a poll, which read no file, run on every one.
 const IDLE_POLLS = 12
 const SLOW_EVERY = 6
+// How long Claude's listing, `/wip` or a press waits for the folder before it
+// goes on with the items as last read. The read itself goes on.
+const SYNC_WAIT_MS = 3000
 const BATCH_MAX = 50
 const TITLE_MAX = 200
 const OPTIONS_MAX = 9
@@ -163,7 +166,12 @@ const ids = atom({ plugin: 'wip', key: 'ids' } as const, [])
 // File name to the change record last read from it; `stamp` is the listing's
 // time and size, '' for a file this session just wrote.
 const records = new Map<string, { stamp: string; change: WipChange }>()
+// The files that hold no record, by name, each with the stamp it had when read:
+// not read again until it changes.
 const unreadable = new Map<string, string>()
+// The files the last listing named whose read failed, as while another process
+// holds one locked: read again on every listing until one succeeds.
+let unread: ReadonlySet<string> = new Set()
 // The items as `records` fold, kept until a record is read, written or
 // dropped: a poll that finds nothing changed folds nothing.
 let folded: WipItem[] | undefined
@@ -176,6 +184,9 @@ let hasLoaded = false
 let lastAt = 0
 let queue: Promise<unknown> = Promise.resolve()
 let polling: Timer | undefined
+// Whether a poll is queued or running: one that comes due meanwhile is skipped,
+// so polls never pile up in the queue ahead of a call.
+let isPolling = false
 // Set at session start until a band drawing says whether its surface docks a
 // pane: the pane opens unasked only where it would sit beside the transcript.
 let isOpening = false
@@ -208,10 +219,10 @@ const abandoned = (): Error =>
 // Reads and writes of the folder run one at a time within this session.
 // Across sessions nothing needs a lock: every write is a new file.
 //
-// A hook's budget runs while it waits here: the engine stops the clock for
-// a `$` call of the hook's own, not for another call's work. A call whose
-// budget ran out, or whose dispatch the person interrupted, has been answered
-// already, so its work is not run: `signal` is the hook's `next.signal`.
+// A call whose dispatch the person interrupted has been answered already, so
+// its work is not run: `signal` is the hook's `next.signal`. An engine that
+// meters a hook on its own plugin's tool (2.1.334 did, 2.1.358 does not) also
+// aborts it when the wait here outlasts the hook's budget.
 const inTurn = <T,>(
   work: (turn: Turn) => Promise<T>,
   signal?: AbortSignal,
@@ -836,12 +847,16 @@ const refuse = (
   deny: `The WIP list could not be read or written: ${reason(next.error.message ?? 'it did not answer in time')}. Nothing was recorded or changed.`,
 })
 
+// The record a file holds, undefined when its text is not one. Rejects when
+// the file cannot be read, which says nothing of what it holds.
 const load = async (
   $: EngineInterface,
   path: string,
 ): Promise<WipChange | undefined> => {
+  const text = await $.fs.read(path)
+
   try {
-    return toChange(JSON.parse(await $.fs.read(path)))
+    return toChange(JSON.parse(text))
   } catch {
     return undefined
   }
@@ -1042,6 +1057,7 @@ const level = async (
   const entries =
     isListing && (await $.fs.exists(dir)) ? await $.fs.list(dir) : []
   const names = new Set<string>()
+  const failed = new Set<string>()
   const before = new Set(fold().map(one => one.id))
   let hasChanged = !hasLoaded
 
@@ -1060,16 +1076,23 @@ const level = async (
       continue
     }
 
-    const change = await load($, `${dir}/${entry.name}`)
+    let found: WipChange | undefined
 
-    if (change === undefined) {
+    try {
+      found = await load($, `${dir}/${entry.name}`)
+    } catch {
+      failed.add(entry.name)
+      continue
+    }
+
+    if (found === undefined) {
       // Half-written, or not a record: read again once the file changes.
       unreadable.set(entry.name, stamp)
       continue
     }
 
     unreadable.delete(entry.name)
-    records.set(entry.name, { stamp, change })
+    records.set(entry.name, { stamp, change: found })
     folded = undefined
     hasChanged = true
   }
@@ -1083,6 +1106,13 @@ const level = async (
   }
 
   if (isListing) {
+    for (const name of [...unreadable.keys()]) {
+      if (!names.has(name)) {
+        unreadable.delete(name)
+      }
+    }
+
+    unread = failed
     listed += 1
   }
 
@@ -1133,6 +1163,29 @@ const level = async (
 // while the call waited its turn.
 const sync = ($: EngineInterface, signal?: AbortSignal): Promise<void> =>
   inTurn(turn => level($, !turn.isListed).then(() => undefined), signal)
+
+// Waits for `work` up to SYNC_WAIT_MS, and says whether it finished in time.
+// Rejects as `work` does, when it does in time; late, it goes on unwatched.
+const inTime = async (
+  $: EngineInterface,
+  work: Promise<unknown>,
+): Promise<boolean> => {
+  const stop = new AbortController()
+  const done = work.then(() => true)
+  // A host that refuses the timer leaves the wait without a limit.
+  const late = $.clock
+    .sleep(SYNC_WAIT_MS, { signal: stop.signal })
+    .then(
+      () => false,
+      () => done,
+    )
+
+  try {
+    return await Promise.race([done, late])
+  } finally {
+    stop.abort()
+  }
+}
 
 // One poll: the folder listed, or while idle on every SLOW_EVERY-th poll
 // alone, then the compaction. Runs inside the queue.
@@ -1302,7 +1355,9 @@ const compact = async ($: EngineInterface): Promise<void> => {
     if (
       isOpen(item) ||
       now - item.updatedAt < COMPACT_AFTER_MS ||
-      [...unreadable.keys()].some(name => name.startsWith(`${item.id}.`))
+      [...unreadable.keys(), ...unread].some(name =>
+        name.startsWith(`${item.id}.`),
+      )
     ) {
       continue
     }
@@ -1907,8 +1962,8 @@ const toggle = async ($: EngineInterface): Promise<void> => {
     return
   }
 
-  // The pane opens even when the folder cannot be read; the poll catches up.
-  await sync($).catch(() => undefined)
+  // Opened from memory at once, however slow the folder is; the read behind it
+  // redraws the pane when it finds a change.
   const opened = await $.ui.open({
     id: PANE,
     title: 'WIP',
@@ -1919,6 +1974,8 @@ const toggle = async ($: EngineInterface): Promise<void> => {
   if (!opened.isPlaced) {
     $.ui.toast(`WIP: the pane is not shown: ${opened.reason}`)
   }
+
+  await inTime($, sync($)).catch(() => undefined)
 }
 
 // Opens the pane, focused, on the item a link in Claude's reply names. A
@@ -1928,15 +1985,7 @@ const reveal = async ($: EngineInterface, href: string): Promise<void> => {
   const id = idOfHref(href)
 
   try {
-    // The item as the folder holds it now, not as of the last poll.
-    await sync($).catch(() => undefined)
-
-    if (!(await read($, items)).some(one => one.id === id)) {
-      $.ui.toast(`WIP: ${id} is no longer on the WIP list`)
-
-      return
-    }
-
+    // Opened from memory at once, however slow the folder is.
     await show($, id)
     const opened = await $.ui.open({
       id: PANE,
@@ -1947,6 +1996,16 @@ const reveal = async ($: EngineInterface, href: string): Promise<void> => {
 
     if (!opened.isPlaced) {
       $.ui.toast(`WIP: the pane is not shown: ${opened.reason}`)
+    }
+
+    // The item may have left the folder since the last poll.
+    await inTime($, sync($)).catch(() => undefined)
+
+    if (!(await read($, items)).some(one => one.id === id)) {
+      await update($, view, held =>
+        held.selected === id ? { ...held, selected: null } : held,
+      )
+      $.ui.toast(`WIP: ${id} is no longer on the WIP list`)
     }
   } catch (error) {
     $.ui.toast(
@@ -2060,7 +2119,16 @@ export const register: Register = on => {
     // loaded does not add a second.
     polling?.cancel()
     polling = $.clock.every(POLL_MS, () => {
-      void inTurn(() => poll($)).catch(() => undefined)
+      if (isPolling) {
+        return
+      }
+
+      isPolling = true
+      void inTurn(() => poll($))
+        .catch(() => undefined)
+        .finally(() => {
+          isPolling = false
+        })
     })
     // Opened by the first band drawing that says whether its surface docks a
     // pane: `session.start` does not say.
@@ -2139,25 +2207,30 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'wip' }, async $ => {
-    // The pane opens even when the folder cannot be read, and says why it is
-    // empty in place of the count.
-    const failure = await sync($).then(
-      () => '',
-      (error: unknown) => reason(error),
-    )
+    // The pane opens at once, from memory, however slow the folder is.
     const opened = await $.ui.open({
       id: PANE,
       title: 'WIP',
       focus: true,
       rows: await rowsFor($),
     })
+    // What is wrong with the count, when the folder failed or is late.
+    let failure = ''
+    let isLate = false
+
+    try {
+      isLate = !(await inTime($, sync($)))
+    } catch (error) {
+      failure = reason(error)
+    }
+
     const here = await read($, project)
     const open = (await read($, items)).filter(
       one => isOpen(one) && one.project === here,
     )
     const count =
       failure === ''
-        ? `${open.length} open in ${nameOf(here)}`
+        ? `${open.length} open in ${nameOf(here)}${isLate ? ' when last read, as the WIP folder is slow to answer' : ''}`
         : `could not read the WIP folder: ${failure}`
 
     return {
@@ -2429,7 +2502,17 @@ export const register: Register = on => {
   }).catch(refuse)
 
   on('tool.call', { tool: 'mcp__wip__list' }, async ($, e, next) => {
-    await sync($, next.signal)
+    const isLate = !(await inTime($, sync($, next.signal)))
+
+    if (isLate && !hasLoaded) {
+      return {
+        deny: 'The WIP folder is slow to answer and has not been read yet in this session. Call mcp__wip__list again in a moment.',
+      }
+    }
+
+    const lead = isLate
+      ? 'The WIP folder is slow to answer: this is the list as last read, and may be out of date.\n\n'
+      : ''
     const all = await read($, items)
     const here = await read($, project)
     const freshIds = new Set(await read($, fresh))
@@ -2441,7 +2524,10 @@ export const register: Register = on => {
 
       return {
         result:
-          one === undefined ? `No WIP item has the id "${id}".` : describe(one),
+          lead +
+          (one === undefined
+            ? `No WIP item has the id "${id}".`
+            : describe(one)),
       }
     }
 
@@ -2455,7 +2541,8 @@ export const register: Register = on => {
 
     return {
       result:
-        listed.length === 0
+        lead +
+        (listed.length === 0
           ? 'The WIP list has no matching items.'
           : listed
               .map(one => {
@@ -2466,7 +2553,7 @@ export const register: Register = on => {
                   (e.scope === 'all' ? ` (${nameOf(one.project)})` : '')
                 )
               })
-              .join('\n'),
+              .join('\n')),
     }
   }).catch(refuse)
 
