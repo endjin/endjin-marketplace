@@ -214,8 +214,30 @@ const world = (
       overwritten.push(posix(e.path))
     }
 
+    writes.push(posix(e.path))
     files.set(posix(e.path), e.text)
     written.set(posix(e.path), clock.now())
+
+    return { value: undefined }
+  })
+  // How many of the next renames the host refuses, and each write's path.
+  let unrenamable = 0
+  const writes: string[] = []
+  // While set, the next record written lands empty, as one cut off does.
+  let torn = false
+  on('fs.rename', ($, e) => {
+    const [from, to] = [posix(e.from), posix(e.to)]
+
+    if (unrenamable > 0) {
+      unrenamable -= 1
+      throw new Error('EPERM: operation not permitted')
+    }
+
+    files.set(to, torn ? '' : (files.get(from) ?? ''))
+    torn = false
+    written.set(to, clock.now())
+    files.delete(from)
+    written.delete(from)
 
     return { value: undefined }
   })
@@ -424,6 +446,13 @@ const world = (
       release?.()
       held = undefined
       release = undefined
+    },
+    writes,
+    failRenames: (times: number) => {
+      unrenamable = times
+    },
+    tearNext: () => {
+      torn = true
     },
     holdWrites: () => {
       heldWrites = new Promise<void>(resolve => {
@@ -2140,7 +2169,9 @@ test('entries of the folder that are not change records are passed over, and rea
     reads.filter(path => !path.endsWith('ok11ok11.0.json')).sort(),
   ).toEqual(unreadable.map(name => `${DIR}/${name}.json`).sort())
   expect(toasts).toEqual([])
-  expect(logs).toEqual([])
+  // Said once, so a record that was lost is seen.
+  expect(logs).toHaveLength(1)
+  expect(logs[0]).toMatch('16 files')
 })
 
 test('a half-written record is passed over until it is complete, then read', async ($, on) => {
@@ -3369,19 +3400,17 @@ test('a session that ends gives back the items it had in progress, with a note, 
   expect(filesOf(decision ?? '')).toHaveLength(1)
 })
 
-test('a session that ends while the folder cannot be read or written ends all the same, its claims standing', async ($, on) => {
-  const { ids, refuseWrites, failListing } = world(on)
+test('a session that ends while the folder cannot be written ends all the same, its claims standing', async ($, on) => {
+  const { ids, refuseWrites } = world(on)
   await $.session.start(start)
   await call($, 'add', { items: [DEFECT] })
   const id = ids()[0] ?? ''
   await call($, 'update', { id, status: 'in_progress' })
 
-  for (const fail of [() => refuseWrites(1), () => failListing(1)]) {
-    fail()
-    expect(await $.session.end(ended)).toEqual({ sessionId: 'session-1' })
-    expect(await full($, id)).toMatch('(defect, high priority, in progress)')
-    expect(await full($, id)).not.toMatch('Released')
-  }
+  refuseWrites(1)
+  expect(await $.session.end(ended)).toEqual({ sessionId: 'session-1' })
+  expect(await full($, id)).toMatch('(defect, high priority, in progress)')
+  expect(await full($, id)).not.toMatch('Released')
 })
 
 test("a claim a day old or more says its age in the list, the detail view and Claude's listing, and Release gives the item back", async ($, on) => {
@@ -4087,7 +4116,7 @@ test('a change to an item leaves the ids in state alone, and an item added write
   writes.length = 0
   await call($, 'update', { id, priority: 'low' })
   await clock.advance(5000)
-  expect(writes).toContain('items')
+  expect(writes).toContain('rev')
   expect(writes).not.toContain('ids')
 })
 
@@ -4150,6 +4179,11 @@ test('a closed item at rest for an hour is compacted into one file that reads th
   const beforeOld = await full($, 'lg04')
   expect(filesOf('cl01cl01')).toHaveLength(3)
 
+  // The first poll writes the compacted files. The next reads them back from
+  // the folder, and only then are the ones they replace removed.
+  await clock.advance(5000)
+  expect(filesOf('cl01cl01')).toHaveLength(4)
+  expect(removals).toHaveLength(0)
   await clock.advance(5000)
 
   expect(filesOf('cl02cl02')).toHaveLength(3)
@@ -4238,7 +4272,7 @@ test('a compaction whose removal the host refuses is not written again, and the 
   const before = await full($, 'cl01cl01')
   failRemovals(1)
 
-  await clock.advance(5000)
+  await clock.advance(10000)
   // The compacted file stands beside the three it replaces.
   expect(filesOf('cl01cl01')).toHaveLength(4)
   expect(await full($, 'cl01cl01')).toBe(before)
@@ -4264,7 +4298,7 @@ test('on Windows the records a compaction replaced are removed with del, their p
   closedAt(held, 'cl01cl01', 'Closed long ago', clock.now() - 2 * HOUR)
   await $.session.start(start)
 
-  await clock.advance(5000)
+  await clock.advance(10000)
   expect(filesOf('cl01cl01')).toHaveLength(1)
   expect(removals[0]?.slice(0, 5)).toEqual(['cmd', '/c', 'del', '/f', '/q'])
   expect(removals[0]?.[5]).toMatch(/^\\home\\t\\\.claude\\wip\\items\\cl01cl01\./)
@@ -4738,7 +4772,7 @@ test('a closed item is not compacted while one of its records cannot be read', a
   expect(filesOf('lk22lk22')).toHaveLength(3)
 
   lockReads(undefined)
-  await clock.advance(10000)
+  await clock.advance(15000)
   expect(filesOf('lk22lk22')).toHaveLength(1)
   expect(await full($, 'lk22lk22')).toMatch('Do not lose me')
 })
@@ -4907,7 +4941,7 @@ test('a compaction whose removal hangs holds up no call and no poll', async ($, 
   elsewhere({ id: 'cp11cp11', at: at + 1000, set: { status: 'done' } })
   await $.session.start(start)
   holdRemovals()
-  await clock.advance(5000)
+  await clock.advance(10000)
   expect(removals).toHaveLength(1)
 
   const before = listings.length
@@ -4930,4 +4964,142 @@ test('a surface that joins while the folder is slow to list is not held up', asy
   await $.session.attach(phone('p1'))
   expect(statuses.at(-1)).toMatch('1 open')
   releaseListings()
+})
+
+test('an update or an add whose record is written is reported so, though the pane cannot be brought level, and the next poll does', async ($, on) => {
+  const { files, ids, clock } = world(on)
+  let isFailing = false
+  // What is brought level only once a record is written.
+  const isAfter = (key: string) => ['items', 'rev', 'counts'].includes(key)
+  on('state.set', ($, e, next) => {
+    if (isFailing && isAfter(String(e.key))) {
+      return { deny: 'the state is unavailable' }
+    }
+
+    return next(e)
+  })
+  on('state.get', ($, e, next) => {
+    if (isFailing && isAfter(String(e.key))) {
+      return { deny: 'the state is unavailable' }
+    }
+
+    return next(e)
+  })
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  const [id = ''] = ids()
+  await clock.advance(5000)
+  const bar = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const written = files.size
+
+  isFailing = true
+  const updated = await call($, 'update', { id, note: 'Once only.' })
+  const added = await call($, 'add', { items: [DECISION] })
+  isFailing = false
+  expect(String(updated.result)).toBe(`Updated ${id}: open, high priority.`)
+  expect(String(added.result)).toMatch(DECISION.title)
+  expect(files.size).toBe(written + 2)
+
+  await clock.advance(5000)
+  expect(await band(bar)).toMatch('2 open')
+  await bar.unmount()
+})
+
+test('a session that ends gives back its items at once, reading nothing, while the folder is slow to list', async ($, on) => {
+  const { ids, listings, clock, holdListings, releaseListings, slowHost } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT, DECISION] })
+  const [a = '', b = ''] = ids()
+  await call($, 'update', { items: [{ id: a, status: 'in_progress' }, { id: b, status: 'in_progress' }] })
+  holdListings()
+  await clock.advance(5000)
+  const before = listings.length
+
+  // The engine gives every session.end hook a second and a half between them.
+  slowHost(800)
+  const from = performance.now()
+  await $.session.end(ended)
+  expect(performance.now() - from).toBeLessThan(1500)
+  slowHost(0)
+  expect(listings.length).toBe(before)
+  releaseListings()
+  await clock.settle()
+  expect(await full($, a)).toMatch('Released')
+  expect(await full($, b)).toMatch('Released')
+})
+
+test('a release of an item another session has since taken up changes nothing', async ($, on) => {
+  const { ids, elsewhere, clock } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  const [id = ''] = ids()
+  await call($, 'update', { id, status: 'in_progress' })
+  await clock.advance(1000)
+  elsewhere({ id, set: { status: 'in_progress' } })
+  await clock.advance(1000)
+  await $.session.end(ended)
+  await clock.advance(5000)
+  expect(await full($, id)).toMatch('in progress)')
+  expect(await full($, id)).not.toMatch('Released')
+})
+
+test('a record is written under another name and then renamed, and a rename the host refuses is tried again', async ($, on) => {
+  const { files, ids, writes, clock, failRenames } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatch(/\.json\.tmp$/)
+  expect([...files.keys()].filter(path => path.endsWith('.tmp'))).toEqual([])
+
+  failRenames(1)
+  const updated = call($, 'update', { id: ids()[0], status: 'done' })
+  await clock.settle()
+  await clock.advance(1000)
+  expect(String((await updated).result)).toMatch('done')
+  expect(files.size).toBe(2)
+
+  // Refused for good, the call says so, and what is left behind is no record.
+  failRenames(100)
+  const refused = call($, 'update', { id: ids()[0], note: 'Never lands' })
+  await clock.settle()
+  await clock.advance(3000)
+  expect(String((await refused).deny)).toMatch('Nothing was recorded')
+  failRenames(0)
+  expect(await full($, ids()[0] ?? '')).not.toMatch('Never lands')
+  expect([...files.keys()].filter(path => path.endsWith('.tmp'))).toHaveLength(1)
+
+  // Swept once no write can still be using it.
+  await clock.advance(61 * MINUTE)
+  expect([...files.keys()].filter(path => path.endsWith('.tmp'))).toEqual([])
+})
+
+test('a compacted file that lands empty removes nothing, and the item reads as it was', async ($, on) => {
+  const held = world(on)
+  const { clock, filesOf, removals, logs, tearNext } = held
+  closedAt(held, 'cl01cl01', 'Closed long ago', clock.now() - 2 * HOUR)
+  await $.session.start(start)
+  const before = await full($, 'cl01cl01')
+  tearNext()
+  await clock.advance(60000)
+  expect(filesOf('cl01cl01')).toHaveLength(4)
+  expect(removals).toHaveLength(0)
+  expect(await full($, 'cl01cl01')).toBe(before)
+  expect(logs).toHaveLength(1)
+})
+
+test('what a session writes is read back without being published again, and no item is copied to state', async ($, on) => {
+  const { reads, clock } = world(on)
+  const sets: { key: string; text: string }[] = []
+  on('state.set', ($, e, next) => {
+    sets.push({ key: String(e.key), text: JSON.stringify(e.value) })
+
+    return next(e)
+  })
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  expect(sets.filter(one => one.text.includes(DEFECT.detail))).toEqual([])
+  sets.length = 0
+  await clock.advance(5000)
+  expect(reads).toHaveLength(1)
+  expect(sets).toEqual([])
 })

@@ -87,6 +87,21 @@ fixed in review before the release, kept here so the review record stands.
   listing is given up after thirty.
 - A session's first prompt waited for the whole folder to be read, one record
   at a time. It waits three seconds at most, and records are read 32 at a time.
+- A record was written straight under its name, so a write cut off left an empty
+  file and lost the change. It is written under a temporary name and renamed,
+  a compacted file is read back before the files it replaces are removed, and
+  files that hold no record are named in the log. This needs Claude Code
+  2.1.333.
+- A session that ended on a slow disk ran out of time re-reading the folder and
+  left its items in progress. It releases them from memory, and a release never
+  ends another session's claim.
+- A failure to redraw the pane after a write was answered as nothing recorded.
+  The write is reported, and the next poll brings the pane level.
+- Every change copied every item, closed ones and details included, to the
+  session's state, and the band read them all back to show four counts. The
+  state holds the counts and a revision number, and the items stay in the
+  module. A session's own record is no longer published a second time when it
+  is read back.
 - A record whose read failed once, as while another process held the file, was
   passed over for the rest of the session. It is read again on the next
   listing, and its item is not compacted meanwhile.

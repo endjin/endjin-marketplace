@@ -16,8 +16,7 @@ replace a team backlog in GitHub or Azure DevOps.
 /plugin install wip --marketplace endjin/endjin-marketplace
 ```
 
-This needs Claude Code 2.1.275 or later. On an earlier version, add the marketplace with
-`/plugin marketplace add endjin/endjin-marketplace`, then run `/plugin install wip@endjin`.
+This needs Claude Code 2.1.333 or later, the first that lets a mod rename a file.
 
 ## What you get
 
@@ -69,8 +68,9 @@ An item in progress goes back to open in three ways, so a `»` does not outlive 
 
 - **The session ends.** A session that exits, is cleared or is replaced by a resumed one gives
   back every item it has in progress, each with the note
-  `Released: the session working on it ended.` Items another session has since taken up are left
-  alone.
+  `Released: the session working on it ended.` It does so from memory, without reading the folder,
+  so a slow disk does not use up the second and a half a session has to end in. Items another
+  session has since taken up are left alone.
 - **Claude stops.** Claude is told to set an item back to open, with a note saying what is left,
   when it stops work on it without finishing.
 - **You release it.** A session that crashes writes nothing, so its items stay in progress. An
@@ -133,7 +133,10 @@ items that fails part way through is refused differently: it lists the items rec
 failure and names the ones to send again.
 
 Each change to an item is a small JSON file of its own, named `<id>.<time>.<token>.json`, that
-says which fields it sets and which note it appends. A file is written once and never rewritten.
+says which fields it sets and which note it appends. A file is written once and never rewritten: it is
+written as `<name>.json.tmp`, which no session reads, and then renamed, so no session sees half a
+record. A `.tmp` file left by a write that was cut off is removed after an hour. A file that is
+empty or not a record is passed over, and named once in each session's log.
 An item is its records applied in time order. So two sessions that change the same item never
 overwrite each other: a note from one and a status from another both stand, and when both set
 the same field the later one wins.
@@ -141,10 +144,10 @@ the same field the later one wins.
 The folder is kept small by compaction. A closed item that has rested for an hour has its records
 folded into one file, which names the files it replaces, and those are removed; a session that
 sees both folds the item once. A change made meanwhile, which the compacted file does not name,
-still applies after it. Three items are compacted a poll, beside the other work so a slow removal holds up nothing, the compacted file is written before
-anything is removed, and a removal the file system refuses is tried again ten minutes later. The
-removal runs `rm -f`, or `del` on Windows, since the engine's own file calls cannot remove a
-file; a host without either leaves the files in place, read as before.
+still applies after it. Three items are compacted a poll, beside the other work so a slow removal
+holds up nothing. The files a compacted one replaces are removed on a later poll, once it has been
+read back whole, and a removal the file system refuses is tried again ten minutes later. The removal
+runs `rm -f`, or `del` on Windows; a host without either leaves the files in place, read as before.
 
 The pane lists the current project's items; **All projects** shows the rest. An item from
 another project says so in its detail view, because acting on it runs in the session you are in,
@@ -178,7 +181,7 @@ Claude whole.
 
 ## Requirements and limits
 
-- Claude Code with mod support (function hooks). Built and tested against 2.1.289; the API is
+- Claude Code with mod support (function hooks). Built and tested against 2.1.358; the API is
   early access and may change between releases.
 - Claude Code only. The plugin is a hooks module (`hooks/register.tsx`), which other agents that
   read this marketplace do not run.

@@ -11,6 +11,7 @@ import type {
 import type {
   WipCategory,
   WipChange,
+  WipCounts,
   WipFields,
   WipItem,
   WipOption,
@@ -39,6 +40,14 @@ const HUNG_MS = 30000
 // The records read at one time.
 const READ_MAX = 32
 // Said of a write still running when it is no longer waited for.
+// A record is written under its name and this, which no session reads, then
+// renamed. A rename the host refuses, as while a virus scanner holds the new
+// file, is tried again this many times, this long apart; a file left behind is
+// removed after an hour.
+const TEMP = '.tmp'
+const RENAME_TRIES = 5
+const RENAME_WAIT_MS = 200
+const TEMP_AFTER_MS = 60 * 60 * 1000
 const LATE_WRITE = 'the write is still running and may yet be recorded'
 const BATCH_MAX = 50
 const TITLE_MAX = 200
@@ -124,7 +133,13 @@ The person reads an item later, away from this conversation, and may act on it f
 
 When you start work on an item that is already on the WIP list, call mcp__wip__update with status "in_progress", so the pane shows it is being worked on. When you fix or settle an item, call mcp__wip__update with status "done" and a one-line resolution. When you stop work on an item without finishing it, set its status back to "open" with a note saying what is left. Several items changing at once go in one mcp__wip__update call, as \`items\`, not one call per item.`
 
-const items = atom({ plugin: 'wip', key: 'items' } as const, [])
+const rev = atom({ plugin: 'wip', key: 'rev' } as const, 0)
+const counted = atom({ plugin: 'wip', key: 'counts' } as const, {
+  open: 0,
+  working: 0,
+  recent: 0,
+  decisions: 0,
+})
 const view = atom({ plugin: 'wip', key: 'view' } as const, {
   selected: null,
   scope: 'project',
@@ -182,6 +197,13 @@ const unreadable = new Map<string, string>()
 // The files the last listing named whose read failed, as while another process
 // holds one locked: read again on every listing until one succeeds.
 let unread: ReadonlySet<string> = new Set()
+// The files that hold no record already said to in the log.
+const reported = new Set<string>()
+// Files a write left behind under its temporary name, old enough to remove.
+let leftovers: string[] = []
+// Whether the state is behind the records: a change was made, or a publish
+// failed, since the last publish that finished.
+let isBehind = false
 // The items as `records` fold, kept until a record is read, written or
 // dropped: a poll that finds nothing changed folds nothing.
 let folded: WipItem[] | undefined
@@ -463,6 +485,10 @@ const toChange = (raw: unknown): WipChange | undefined => {
     }
   }
 
+  if (fields.isRelease === true) {
+    change.isRelease = true
+  }
+
   return change
 }
 
@@ -536,6 +562,14 @@ const foldAll = (): WipItem[] => {
       workingSince: 0,
       workingIn: '',
     }
+    // A release ends the claim of the session that wrote it, never another's.
+    if (
+      change.isRelease === true &&
+      (found.status !== 'in_progress' || found.workingIn !== change.sessionId)
+    ) {
+      continue
+    }
+
     // A compacting record carries the notes and the first time whole, in
     // place of what the files it replaced built up.
     const held: WipItem =
@@ -880,7 +914,7 @@ const refuse = (
   const isUnsure = next.error.kind === 'timeout' || said.includes(LATE_WRITE)
 
   return {
-    deny: `The WIP list could not be read or written: ${said}. ${isUnsure ? 'Check with mcp__wip__list before sending it again.' : 'Nothing was recorded or changed.'}`,
+    deny: `The WIP list could not be read or written: ${said}. ${isUnsure ? 'It may or may not have been recorded: check with mcp__wip__list before sending it again.' : 'Nothing was recorded or changed.'}`,
   }
 }
 
@@ -947,37 +981,17 @@ const isAgedLevel = async (
 ): Promise<boolean> =>
   JSON.stringify(await read($, aged)) === JSON.stringify(ages)
 
-type Counts = {
-  open: number
-  working: number
-  recent: number
-  decisions: number
-}
-
 // How many of `open` there are, and of them in progress, new and to decide.
-const tally = (open: WipItem[], freshIds: readonly string[]): Counts => ({
+const tally = (open: WipItem[], freshIds: readonly string[]): WipCounts => ({
   open: open.length,
   working: open.filter(one => one.status === 'in_progress').length,
   recent: open.filter(one => freshIds.includes(one.id)).length,
   decisions: open.filter(one => one.category === 'decision').length,
 })
 
-// This project's open items counted, as the host holds them now. Read while
-// drawing, it redraws the drawing when they change.
-const countsHere = async ($: EngineInterface): Promise<Counts> => {
-  const here = await read($, project)
-  const freshIds = await read($, fresh)
-  const all = await read($, items)
-
-  return tally(
-    all.filter(one => isOpen(one) && one.project === here),
-    freshIds,
-  )
-}
-
 // The counts as one line, `4 open, 1 in progress, 2 new, 1 to decide`; with
 // `isMarked`, the in progress and new parts led by their marks.
-const spell = (counts: Counts, isMarked: boolean): string =>
+const spell = (counts: WipCounts, isMarked: boolean): string =>
   [
     `${counts.open} open`,
     counts.working > 0
@@ -993,7 +1007,7 @@ const spell = (counts: Counts, isMarked: boolean): string =>
 
 // The counts as the pane's header and the band draw them: `spell` with its
 // marks, each mark in its colour.
-const drawCounts = (Text: ElementConstructor<TextProps>, counts: Counts) => [
+const drawCounts = (Text: ElementConstructor<TextProps>, counts: WipCounts) => [
   `${counts.open} open`,
   counts.working > 0 && ', ',
   counts.working > 0 && <Text color={WORKING.color}>{WORKING.mark}</Text>,
@@ -1010,7 +1024,7 @@ const drawCounts = (Text: ElementConstructor<TextProps>, counts: Counts) => [
 // a phone or an editor attaches to a terminal session, and leaves it. While
 // one is attached the terminal shows the counts twice, in its band and here.
 const flag = async ($: EngineInterface): Promise<void> => {
-  const counts = await countsHere($)
+  const counts = await read($, counted)
   const surfaces = await $.session.surfaces()
   const isBanded =
     surfaces.length > 0 && surfaces.every(one => BANDED.includes(one))
@@ -1020,14 +1034,28 @@ const flag = async ($: EngineInterface): Promise<void> => {
 }
 
 // Brings the state level with `records`, and resolves the items. In a line of
-// its own, so of two asked for at once the later writes the later items.
+// its own, so of two asked for at once the later writes the later items. Never
+// rejects: the records stand whatever becomes of the state, which the next
+// poll then brings level.
 const publish = ($: EngineInterface): Promise<WipItem[]> =>
-  inPublishing(() => publishNow($))
+  inPublishing(async () => {
+    isBehind = false
+
+    try {
+      return await publishNow($)
+    } catch (error) {
+      isBehind = true
+      $.ui.log(`wip: could not bring the pane level: ${reason(error)}`, {
+        to: 'debug',
+      })
+
+      return fold()
+    }
+  })
 
 const publishNow = async ($: EngineInterface): Promise<WipItem[]> => {
   const all = fold()
   const now = await $.clock.now()
-  await update($, items, () => all)
 
   // Written only when an id appears or leaves, so a change to an item does
   // not redraw every reply that links ids.
@@ -1050,6 +1078,17 @@ const publishNow = async ($: EngineInterface): Promise<WipItem[]> => {
     await update($, aged, () => ages)
   }
 
+  const here = await read($, project)
+  const counts = tally(
+    all.filter(one => isOpen(one) && one.project === here),
+    marked,
+  )
+
+  if (JSON.stringify(await read($, counted)) !== JSON.stringify(counts)) {
+    await update($, counted, () => counts)
+  }
+
+  await update($, rev, held => held + 1)
   await flag($)
 
   return all
@@ -1078,6 +1117,88 @@ const inTime = async (
   }
 }
 
+// Writes a record whole or not at all: under a name no session reads, then
+// renamed.
+const writeRecord = async (
+  $: EngineInterface,
+  name: string,
+  change: WipChange,
+): Promise<void> => {
+  const path = `${await folder($)}/${name}`
+  await $.fs.write(`${path}${TEMP}`, toText(change))
+
+  for (let tries = 1; ; tries += 1) {
+    try {
+      await $.fs.rename(`${path}${TEMP}`, path)
+
+      return
+    } catch (error) {
+      // One that failed as it answered may have moved the file all the same.
+      if (await $.fs.exists(path)) {
+        return
+      }
+
+      if (tries >= RENAME_TRIES) {
+        throw error
+      }
+    }
+
+    await $.clock.sleep(RENAME_WAIT_MS)
+  }
+}
+
+const toText = (change: WipChange): string =>
+  `${JSON.stringify(change, null, 2)}\n`
+
+// Takes a record this session wrote as read; the next listing reads it back.
+const hold = (name: string, change: WipChange): void => {
+  records.set(name, { stamp: '', change })
+  folded = undefined
+  isBehind = true
+  idle = 0
+}
+
+// Gives back every item `sessionId` has in progress, as it ends: from memory,
+// with no listing and no wait in line, all at once, as the engine gives every
+// session.end hook a second and a half between them. Each is written in one
+// call, not two: one cut short is no record, and the claim stands as it would
+// have. An item another session took up unseen keeps that claim (`isRelease`).
+const release = async (
+  $: EngineInterface,
+  sessionId: string,
+): Promise<void> => {
+  const mine = fold().filter(
+    one => one.status === 'in_progress' && one.workingIn === sessionId,
+  )
+
+  if (mine.length === 0) {
+    return
+  }
+
+  const dir = await folder($)
+  const now = await $.clock.now()
+  await Promise.allSettled(
+    mine.map(one => {
+      const at = Math.max(now, lastAt + 1, one.updatedAt + 1)
+      lastAt = at
+      const name = `${one.id}.${at.toString(36)}.${token(8)}.json`
+      const change: WipChange = {
+        id: one.id,
+        at,
+        sessionId,
+        set: { status: 'open' },
+        note: RELEASED,
+        isRelease: true,
+      }
+
+      return $.fs
+        .write(`${dir}/${name}`, toText(change))
+        .then(() => hold(name, change))
+    }),
+  )
+  await publish($)
+}
+
 // Writes one change as a file of its own. Its name carries 8 random
 // characters, so no session's write lands on another's, and its time is past
 // every record of the item this session has read, so it folds after them.
@@ -1102,16 +1223,7 @@ const append = async (
     note,
   }
   // One that lands after it was given up is a record like any other.
-  const writing = $.fs
-    .write(
-      `${await folder($)}/${name}`,
-      `${JSON.stringify(change, null, 2)}\n`,
-    )
-    .then(() => {
-      records.set(name, { stamp: '', change })
-      folded = undefined
-      idle = 0
-    })
+  const writing = writeRecord($, name, change).then(() => hold(name, change))
 
   if (!(await inTime($, writing, WRITE_WAIT_MS))) {
     throw new Error(LATE_WRITE)
@@ -1121,6 +1233,17 @@ const append = async (
 // The folder's entries, none when it is not there yet.
 const entriesOf = async ($: EngineInterface, dir: string) =>
   (await $.fs.exists(dir)) ? await $.fs.list(dir) : []
+
+// Whether `found` is the record this session wrote and holds as `held`, each
+// taken as a read takes it.
+const isReadBack = (
+  held: { stamp: string; change: WipChange } | undefined,
+  found: WipChange,
+): boolean =>
+  held !== undefined &&
+  held.stamp === '' &&
+  JSON.stringify(toChange(JSON.parse(JSON.stringify(held.change)))) ===
+    JSON.stringify(found)
 
 // Brings `records` level with the folder, which every session writes to, and
 // the state level with `records`; resolves whether anything changed. Without
@@ -1148,9 +1271,24 @@ const level = async (
   const names = new Set<string>()
   const failed = new Set<string>()
   const before = new Set(fold().map(one => one.id))
-  let hasChanged = !hasLoaded
+  const wasLoaded = hasLoaded
+  let hasChanged = !wasLoaded || isBehind
 
   const changed: { name: string; stamp: string }[] = []
+  const lost: string[] = []
+
+  if (isListing) {
+    const now = await $.clock.now()
+    leftovers = entries
+      .filter(
+        entry =>
+          entry.kind === 'file' &&
+          entry.name.endsWith(TEMP) &&
+          RECORD_NAME.test(entry.name.slice(0, -TEMP.length)) &&
+          now - entry.mtimeMs > TEMP_AFTER_MS,
+      )
+      .map(entry => entry.name)
+  }
 
   for (const entry of entries) {
     if (entry.kind !== 'file' || !entry.name.endsWith('.json')) {
@@ -1165,7 +1303,17 @@ const level = async (
       unreadable.get(entry.name) !== stamp
     ) {
       changed.push({ name: entry.name, stamp })
+    } else if (unreadable.has(entry.name) && !reported.has(entry.name)) {
+      // Still no record a listing later, so not one being written.
+      reported.add(entry.name)
+      lost.push(entry.name)
     }
+  }
+
+  if (lost.length > 0) {
+    $.ui.log(
+      `wip: ${lost.length} ${lost.length === 1 ? 'file' : 'files'} in ${dir} ${lost.length === 1 ? 'is' : 'are'} empty or not a record, and passed over: ${lost.slice(0, 5).join(', ')}${lost.length > 5 ? ', …' : ''}`,
+    )
   }
 
   for (let from = 0; from < changed.length; from += READ_MAX) {
@@ -1195,6 +1343,14 @@ const level = async (
       } else if (one.change === undefined) {
         // Half-written, or not a record: read again once the file changes.
         unreadable.set(name, stamp)
+
+        if (records.delete(name)) {
+          folded = undefined
+          hasChanged = true
+        }
+      } else if (isReadBack(records.get(name), one.change)) {
+        // This session's own record, already folded and published.
+        records.set(name, { stamp, change: one.change })
       } else {
         unreadable.delete(name)
         records.set(name, { stamp, change: one.change })
@@ -1247,13 +1403,15 @@ const level = async (
     }
   }
 
+  hasLoaded = true
+
   if (hasChanged) {
     const arrived = (await publish($)).filter(
       one => !before.has(one.id) && !minted.has(one.id),
     )
     const first = arrived[0]
 
-    if (hasLoaded && first !== undefined) {
+    if (wasLoaded && first !== undefined) {
       $.ui.toast(
         arrived.length === 1
           ? `WIP: ${fit(first.title, 60)} (${nameOf(first.project)})`
@@ -1261,8 +1419,6 @@ const level = async (
       )
     }
   }
-
-  hasLoaded = true
 
   return hasChanged
 }
@@ -1417,7 +1573,8 @@ const migrate = async ($: EngineInterface): Promise<number> => {
 // items a poll, each once it has rested an hour, so a session changing it
 // meanwhile is unlikely, and a change it does make folds after the compacted
 // record or stands in a file of its own. The compacted file is written first,
-// so a session that sees it beside the files it replaces, or a removal that
+// and the files it replaces are removed on a later poll, once it was read back
+// from the folder whole, so a session that sees it beside the files it replaces, or a removal that
 // fails part way, reads the item as it was. Runs outside the lines, one at a
 // time, so a removal that hangs holds up nothing.
 const compact = async ($: EngineInterface): Promise<void> => {
@@ -1429,16 +1586,22 @@ const compact = async ($: EngineInterface): Promise<void> => {
 
   const byId = new Map<string, string[]>()
   const replaced = new Set<string>()
+  // Those whose compacted file was read back from the folder.
+  const spare = new Set<string>()
 
-  for (const [name, { change }] of records) {
+  for (const [name, { stamp, change }] of records) {
     byId.set(change.id, [...(byId.get(change.id) ?? []), name])
 
     for (const gone of change.folds ?? []) {
       replaced.add(gone)
+
+      if (stamp !== '') {
+        spare.add(gone)
+      }
     }
   }
 
-  const doomed: string[] = []
+  const doomed: string[] = [...leftovers]
   let written = 0
 
   for (const item of fold()) {
@@ -1447,7 +1610,7 @@ const compact = async ($: EngineInterface): Promise<void> => {
     // The files a compaction already wrote off and still stand: removed again
     // once, unless this session's removal already reported them gone.
     const stale = names.filter(
-      name => replaced.has(name) && !swept.has(name),
+      name => spare.has(name) && !swept.has(name),
     )
 
     if (
@@ -1482,10 +1645,7 @@ const compact = async ($: EngineInterface): Promise<void> => {
     }
 
     try {
-      await $.fs.write(
-        `${await folder($)}/${name}`,
-        `${JSON.stringify(change, null, 2)}\n`,
-      )
+      await writeRecord($, name, change)
     } catch (error) {
       // The folder is not taking writes: nothing more this poll.
       $.ui.log(`wip: could not compact ${item.id}: ${reason(error)}`, {
@@ -1496,7 +1656,6 @@ const compact = async ($: EngineInterface): Promise<void> => {
 
     records.set(name, { stamp: '', change })
     folded = undefined
-    doomed.push(...names)
     written += 1
   }
 
@@ -1561,6 +1720,7 @@ const editMany = async (
       throw abandoned()
     }
 
+    const known = new Set(fold().map(item => item.id))
     const outcomes: Edited[] = []
     let written = 0
     let failure = ''
@@ -1571,7 +1731,7 @@ const editMany = async (
         continue
       }
 
-      if (!fold().some(item => item.id === one.id)) {
+      if (!known.has(one.id)) {
         outcomes.push({ id: one.id, isWritten: false, isMissing: true })
         continue
       }
@@ -1639,6 +1799,18 @@ const add = async (
     const lines: string[] = []
     let recorded = 0
     let failure = ''
+    // Every id, and this project's open items by title, kept as the batch adds
+    // to them.
+    const taken = new Set(fold().map(one => one.id))
+    const twins = new Map<string, { id: string; category: WipCategory }>()
+
+    for (const one of fold()) {
+      const key = one.title.toLowerCase()
+
+      if (isOpen(one) && one.project === here && !twins.has(key)) {
+        twins.set(key, { id: one.id, category: one.category })
+      }
+    }
 
     // Writes one draft's record, and resolves whether the folder took it. The
     // first write to fail ends the batch: with nothing recorded the call is
@@ -1716,13 +1888,8 @@ const add = async (
         options: fields.options,
         recommendation: fields.recommendation,
       })
-      const current = fold()
-      const twin = current.find(
-        one =>
-          isOpen(one) &&
-          one.project === here &&
-          one.title.toLowerCase() === title.toLowerCase(),
-      )
+      const key = title.toLowerCase()
+      const twin = twins.get(key)
 
       if (twin !== undefined) {
         // Only what the draft gives: the twin's status, resolution and notes
@@ -1767,12 +1934,17 @@ const add = async (
           break
         }
 
+        twins.set(key, {
+          id: twin.id,
+          category: given.category ?? twin.category,
+        })
+
         continue
       }
 
       let id = token(8)
 
-      while (current.some(one => one.id === id)) {
+      while (taken.has(id)) {
         id = token(8)
       }
 
@@ -1799,6 +1971,9 @@ const add = async (
       if (!isWritten) {
         break
       }
+
+      taken.add(id)
+      twins.set(key, { id, category: given.category ?? 'task' })
     }
 
     await publish($)
@@ -1966,7 +2141,7 @@ const rowsFor = async ($: EngineInterface): Promise<number> => {
 
   const collapsed = toCategories(held.collapsed)
   const { groups } = groupsOf(
-    await read($, items),
+    fold(),
     held,
     await read($, project),
   )
@@ -2117,7 +2292,7 @@ const reveal = async ($: EngineInterface, href: string): Promise<void> => {
     // The item may have left the folder since the last poll.
     await inTime($, sync($)).catch(() => undefined)
 
-    if (!(await read($, items)).some(one => one.id === id)) {
+    if (!fold().some(one => one.id === id)) {
       await update($, view, held =>
         held.selected === id ? { ...held, selected: null } : held,
       )
@@ -2283,20 +2458,7 @@ export const register: Register = on => {
   // and its claims stand, their age shown, until someone releases them.
   on('session.end', async ($, e, next) => {
     try {
-      await inTurn(async () => {
-        await level($)
-        const mine = fold().filter(
-          one => one.status === 'in_progress' && one.workingIn === e.sessionId,
-        )
-
-        for (const one of mine) {
-          await append($, one.id, { status: 'open' }, RELEASED)
-        }
-
-        if (mine.length > 0) {
-          await publish($)
-        }
-      })
+      await release($, e.sessionId)
     } catch {
       // The session ends all the same, its claims left standing.
     }
@@ -2347,7 +2509,7 @@ export const register: Register = on => {
     }
 
     const here = await read($, project)
-    const open = (await read($, items)).filter(
+    const open = fold().filter(
       one => isOpen(one) && one.project === here,
     )
     const count =
@@ -2378,7 +2540,7 @@ export const register: Register = on => {
       }
     }
 
-    const counts = await countsHere($)
+    const counts = await read($, counted)
 
     // The band is shared with the engine's surveys and other plugins.
     if (e.props.hasSurvey || counts.open === 0) {
@@ -2635,7 +2797,7 @@ export const register: Register = on => {
     const lead = isLate
       ? 'The WIP folder is slow to answer: this is the list as last read, and may be out of date.\n\n'
       : ''
-    const all = await read($, items)
+    const all = fold()
     const here = await read($, project)
     const freshIds = new Set(await read($, fresh))
     const ages = await read($, aged)
@@ -2683,7 +2845,9 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const { Box, Text, Button, Markdown } = table
     const Input = 'Input' in table ? table.Input : undefined
-    const all = await read($, items)
+    // Drawn from memory, and again each time the items change.
+    await read($, rev)
+    const all = fold()
     const held = await read($, view)
     // Read as `collapse` reads it: a view kept across a reload of this code
     // may predate the field, and a drawing that throws leaves the pane blank.
@@ -2941,8 +3105,9 @@ export const register: Register = on => {
         {groups.length === 0 && (
           <Box marginTop={1}>
             <Text dimColor wrap="wrap">
-              Nothing open. Claude records defects, issues, tasks and decisions
-              here as work turns them up.
+              {hasLoaded
+                ? 'Nothing open. Claude records defects, issues, tasks and decisions here as work turns them up.'
+                : 'Reading the WIP folder…'}
             </Text>
           </Box>
         )}
