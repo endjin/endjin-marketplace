@@ -18,6 +18,8 @@ fixed in review before the release, kept here so the review record stands.
   and decisions sessions turn up, grouped as Decisions, Defects, Issues and
   Tasks and sorted critical to low. Each heading folds its section to the
   heading and count, and the choice is kept across sessions.
+- **Show closed** lists the 50 most recently closed items, and 50 more with
+  each press of **Show more closed**, so a long history does not slow the pane.
 - The pane opens by itself at session start only where the terminal docks it
   beside the transcript (the fullscreen layout). On the main screen it opens
   when asked, as a box above the prompt as tall as the list needs, up to what

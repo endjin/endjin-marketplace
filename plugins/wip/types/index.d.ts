@@ -96,6 +96,11 @@ export type WipView = {
   selected: string | null
   scope: 'project' | 'all'
   showClosed: boolean
+  /**
+   * The most closed items the list draws, raised by **Show more**. Absent until
+   * then, and in a view an earlier version of the plugin wrote.
+   */
+  closedMost?: number
   /** The categories whose section the list shows folded to its heading. */
   collapsed: WipCategory[]
 }

@@ -1772,6 +1772,64 @@ test('a blank direction sends nothing and changes nothing', async ($, on) => {
   await ui.unmount()
 })
 
+test('Show closed draws the 50 latest closed, and 50 more each press of Show more', async ($, on) => {
+  const { clock, elsewhere } = world(on)
+  // Item 0 closed longest ago, and the odd ones tasks.
+  for (let n = 0; n < 120; n += 1) {
+    elsewhere({
+      id: `shut${String(n).padStart(4, '0')}`,
+      at: clock.now() - 60_000 + n,
+      set: {
+        ...DEFECT,
+        title: `Closed ${n}`,
+        category: n % 2 === 0 ? 'defect' : 'task',
+        status: 'done',
+        project: '/work/app',
+      },
+    })
+  }
+  await $.session.start(start)
+  await call($, 'add', { items: [{ ...DEFECT, title: 'Still open' }] })
+
+  for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const more = async () => (await ui.find({ key: 'more' }))?.text
+    expect(await more()).toBeUndefined()
+
+    await ui.press({ key: 'closed' })
+    const first = await rows(ui)
+    expect(first).toHaveLength(51)
+    expect(first[0]).toBe('Still open')
+    expect(first).toContain('✓ Closed 119')
+    expect(first).toContain('✓ Closed 70')
+    expect(first).not.toContain('✓ Closed 69')
+    expect(await more()).toBe('Show more closed (70 left)')
+    // The headings count every item, drawn or not.
+    expect(await ui.find({ type: 'Text', text: '61' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '60' })).toBeDefined()
+
+    await ui.press({ key: 'more' })
+    expect(await rows(ui)).toHaveLength(101)
+    expect(await more()).toBe('Show more closed (20 left)')
+    await ui.press({ key: 'more' })
+    expect(await rows(ui)).toHaveLength(121)
+    expect(await more()).toBeUndefined()
+
+    // Hidden and shown again, it starts over.
+    await ui.press({ key: 'closed' })
+    await ui.press({ key: 'closed' })
+    expect(await rows(ui)).toHaveLength(51)
+
+    // A folded section takes no share of the 50.
+    await ui.press({ key: 'group:task' })
+    expect(await rows(ui)).toHaveLength(51)
+    expect(await more()).toBe('Show more closed (10 left)')
+    await ui.press({ key: 'group:task' })
+    await ui.press({ key: 'closed' })
+    await ui.unmount()
+  }
+})
+
 test('Mark done and Dismiss close an item and go back to the list, and Show closed lists closed items after the open ones', async ($, on) => {
   const { ids } = world(on)
   await $.session.start(start)

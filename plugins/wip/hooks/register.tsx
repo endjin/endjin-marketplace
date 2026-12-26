@@ -119,6 +119,9 @@ const REMOVE_MAX = 40
 // The rows an item's detail view asks for while inline above the prompt: more
 // than most screens spare, so it takes what the layout gives.
 const DETAIL_ROWS = 60
+// The closed items the list draws at first, and how many more each press of
+// Show more adds: every row is drawn again on each change to any item.
+const CLOSED_PAGE = 50
 // Where no mod answers the press, the surface opens this page: a link not
 // https, http or file draws as text.
 const HREF_BASE =
@@ -2482,29 +2485,47 @@ const show = async ($: EngineInterface, id: string | null): Promise<void> => {
 
 // The items the list shows under `held`, grouped by category, each group most
 // urgent first; a category with none shown is left out.
+// The sections of the list. Each holds the `members` to draw and the `total` it
+// has: of the closed items, the latest closed alone are drawn, and `more` says
+// how many are left out. A folded section draws none, so it takes no share.
 const groupsOf = (
   all: WipItem[],
   held: WipView,
   here: string,
-): { shown: WipItem[]; groups: { category: WipCategory; members: WipItem[] }[] } => {
+): {
+  shown: WipItem[]
+  groups: { category: WipCategory; members: WipItem[]; total: number }[]
+  more: number
+} => {
   const shown = all.filter(
     one =>
       (held.scope === 'all' || one.project === here) &&
       (held.showClosed || isOpen(one)),
   )
-  const groups = CATEGORIES.map(category => ({
-    category,
-    members: shown.filter(one => one.category === category).sort(byUrgency),
-  })).filter(group => group.members.length > 0)
+  const collapsed = toCategories(held.collapsed)
+  const closed = shown
+    .filter(one => !isOpen(one) && !collapsed.includes(one.category))
+    .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1))
+  const left = new Set(closed.slice(held.closedMost ?? CLOSED_PAGE))
+  const groups = CATEGORIES.map(category => {
+    const members = shown.filter(one => one.category === category)
 
-  return { shown, groups }
+    return {
+      category,
+      members: members.filter(one => !left.has(one)).sort(byUrgency),
+      total: members.length,
+    }
+  }).filter(group => group.total > 0)
+
+  return { shown, groups, more: left.size }
 }
 
 // The body rows the pane asks for when it opens: seated inline above the
 // prompt, it then shows the list whole, up to what the layout spares, rather
 // than a third of the screen. The list's three rows of header, then for each
 // group a blank row, its heading and, unfolded, a row an item; with no group,
-// the two rows that say so. The dock ignores the ask.
+// the two rows that say so, and with closed items left out, a blank row and
+// Show more. The dock ignores the ask.
 const rowsFor = async ($: EngineInterface): Promise<number> => {
   const held = await read($, view)
 
@@ -2513,7 +2534,7 @@ const rowsFor = async ($: EngineInterface): Promise<number> => {
   }
 
   const collapsed = toCategories(held.collapsed)
-  const { groups } = groupsOf(
+  const { groups, more } = groupsOf(
     everything(),
     held,
     await read($, project),
@@ -2526,7 +2547,7 @@ const rowsFor = async ($: EngineInterface): Promise<number> => {
           sum +
           2 +
           (collapsed.includes(group.category) ? 0 : group.members.length),
-        3,
+        3 + (more > 0 ? 2 : 0),
       )
 }
 
@@ -3469,7 +3490,7 @@ export const register: Register = on => {
     }
 
     const isAll = held.scope === 'all'
-    const { shown, groups } = groupsOf(all, held, here)
+    const { shown, groups, more } = groupsOf(all, held, here)
     const counts = tally(shown.filter(isOpen), [...freshIds])
 
     return (
@@ -3488,6 +3509,7 @@ export const register: Register = on => {
               update($, view, (one): WipView => ({
                 ...one,
                 scope: one.scope === 'all' ? 'project' : 'all',
+                closedMost: CLOSED_PAGE,
               }))
             }
           />
@@ -3498,6 +3520,7 @@ export const register: Register = on => {
               const { showClosed } = await update($, view, one => ({
                 ...one,
                 showClosed: !one.showClosed,
+                closedMost: CLOSED_PAGE,
               }))
               await (showClosed ? refreshShelf($) : trimShelf($))
             }}
@@ -3521,7 +3544,7 @@ export const register: Register = on => {
                 label={`${collapsed.includes(group.category) ? '▸' : '▾'} ${HEADING[group.category]}`}
                 onPress={() => collapse($, group.category)}
               />
-              <Text dimColor>{String(group.members.length)}</Text>
+              <Text dimColor>{String(group.total)}</Text>
             </Box>
             {!collapsed.includes(group.category) &&
               group.members.map(one => {
@@ -3567,6 +3590,20 @@ export const register: Register = on => {
             })}
           </Box>
         ))}
+        {more > 0 && (
+          <Box marginTop={1}>
+            <Button
+              key="more"
+              label={`Show more closed (${more} left)`}
+              onPress={() =>
+                update($, view, (one): WipView => ({
+                  ...one,
+                  closedMost: (one.closedMost ?? CLOSED_PAGE) + CLOSED_PAGE,
+                }))
+              }
+            />
+          </Box>
+        )}
       </Box>
     )
   })

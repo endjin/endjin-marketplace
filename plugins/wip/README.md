@@ -24,6 +24,7 @@ This needs Claude Code 2.1.333 or later, the first that lets a mod rename a file
 | --- | --- |
 | `/wip` | Opens and focuses the pane |
 | WIP pane | Open items grouped as Decisions, Defects, Issues and Tasks, each sorted critical to low; press a heading to fold its section to the heading and its count, or to unfold it, and the choice is kept across sessions |
+| **Show closed** | Lists closed items too: the 50 most recently closed at first, and 50 more with each press of **Show more closed**. Section counts include the ones not drawn yet |
 | Detail view | The item's full context, Claude's recommendation, its options, and the actions below |
 | Row above the prompt | `wip: 4 open, » 1 in progress, ● 2 new, 1 to decide` for the current project, on the terminal and desktop, while it has open items; press `wip:` to open or close the pane. VS Code and mobile show the counts on a plain status line instead, also when they attach to a terminal session |
 | Ids in Claude's replies | On the desktop and in the fullscreen terminal, an item's id is a link that opens the pane on that item |
