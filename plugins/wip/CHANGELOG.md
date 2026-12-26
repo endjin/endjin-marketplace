@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-26
+
 The first release of the plugin. The entries under Fixed are defects found and
 fixed in review before the release, kept here so the review record stands.
 
@@ -148,4 +150,5 @@ fixed in review before the release, kept here so the review record stands.
 - A reload into a version with folded sections threw on a view an earlier
   version wrote, leaving the pane blank until the next reload.
 
-[Unreleased]: https://github.com/endjin/endjin-marketplace/pull/7
+[Unreleased]: https://github.com/endjin/endjin-marketplace/commits/main/plugins/wip
+[1.0.0]: https://github.com/endjin/endjin-marketplace/pull/12
