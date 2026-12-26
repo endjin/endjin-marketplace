@@ -73,6 +73,9 @@ fixed in review before the release, kept here so the review record stands.
 
 ### Fixed
 
+- Files are removed with Claude Code's own file call instead of `rm`, `del` and
+  `rmdir`, so the plugin starts no other program. A file another session removed
+  first counts as removed.
 - Polls piled up when the folder took over five seconds to list, each listing
   it again, and every call and press waited behind them. A poll that comes due
   while one is queued or running is skipped.

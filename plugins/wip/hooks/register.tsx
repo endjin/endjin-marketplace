@@ -107,7 +107,7 @@ const RELEASED = 'Released: the session working on it ended.'
 const COMPACT_AFTER_MS = 60 * 60 * 1000
 const COMPACT_MAX = 3
 const COMPACT_RETRY_MS = 10 * 60 * 1000
-// Paths handed to one removal command: well under a command line's room.
+// Files removed at a time.
 const REMOVE_MAX = 40
 // The rows an item's detail view asks for while inline above the prompt: more
 // than most screens spare, so it takes what the layout gives.
@@ -1459,10 +1459,8 @@ const poll = async ($: EngineInterface): Promise<void> => {
   }
 }
 
-// Removes files of the folder by name through the host: the engine's own file
-// calls write and read, and never remove. `del` on Windows, `rm` elsewhere.
-// Neither's exit code is trusted (`del` exits 0 whatever it did): each file is
-// looked for afterwards, and one still there fails the call.
+// Removes files of the folder by name. One another session removed first counts
+// as removed; one that is still there after its removal fails the call.
 const remove = (
   $: EngineInterface,
   dir: string,
@@ -1474,9 +1472,6 @@ const remove = (
     swept.add(name)
   })
 
-const isWindowsAt = async ($: EngineInterface, dir: string): Promise<boolean> =>
-  (await $.env.get('OS')) === 'Windows_NT' || /^[A-Za-z]:\//.test(dir)
-
 // Removes files of `dir` by name, as `remove` says, and calls `gone` with each
 // one it finds removed.
 const erase = async (
@@ -1485,41 +1480,35 @@ const erase = async (
   names: string[],
   gone: (name: string) => void,
 ): Promise<void> => {
-  const isWindows = await isWindowsAt($, dir)
-
   for (let from = 0; from < names.length; from += REMOVE_MAX) {
     const batch = names.slice(from, from + REMOVE_MAX)
-    const paths = batch.map(name => `${dir}/${name}`)
-    const ran = await $.process.run(
-      isWindows
-        ? [
-            'cmd',
-            '/c',
-            'del',
-            '/f',
-            '/q',
-            ...paths.map(path => path.replace(/\//g, '\\')),
-          ]
-        : ['rm', '-f', ...paths],
-    )
     const left: string[] = []
+    let why = ''
 
-    for (const [index, path] of paths.entries()) {
-      const name = batch[index] ?? ''
+    await Promise.all(
+      batch.map(async name => {
+        const path = `${dir}/${name}`
 
-      if (await $.fs.exists(path)) {
-        left.push(name)
-        continue
-      }
+        try {
+          await $.fs.remove(path)
+        } catch (error) {
+          if (await $.fs.exists(path)) {
+            left.push(name)
+            why = oneLine(String(error), 200)
 
-      gone(name)
-    }
+            return
+          }
+        }
+
+        gone(name)
+      }),
+    )
 
     folded = undefined
 
     if (left.length > 0) {
       throw new Error(
-        `${left.length} of ${batch.length} files are still there after the removal (exit ${ran.exitCode}${ran.stderr.trim() === '' ? '' : `: ${oneLine(ran.stderr, 200)}`})`,
+        `${left.length} of ${batch.length} files are still there after the removal (${why})`,
       )
     }
   }
@@ -1554,16 +1543,10 @@ const migrate = async ($: EngineInterface): Promise<number> => {
 
   await erase($, old, names, () => undefined)
 
-  // `rmdir` removes a folder only when it is empty, so one that holds anything
-  // else stays, and its refusal is not an error.
-  const isWindows = await isWindowsAt($, old)
-
+  // Only an empty folder is removed, so one that holds anything else stays, and
+  // its refusal is not an error.
   for (const path of [old, old.slice(0, -'/items'.length)]) {
-    await $.process.run(
-      isWindows
-        ? ['cmd', '/c', 'rmdir', path.replace(/\//g, '\\')]
-        : ['rmdir', path],
-    )
+    await $.fs.remove(path).catch(() => undefined)
   }
 
   return names.length

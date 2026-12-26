@@ -110,7 +110,7 @@ const world = (
   // While set, every listing waits on it: the host is slow to list the folder.
   let held: Promise<void> | undefined
   let release: (() => void) | undefined
-  // The same for every write, and for every removal command.
+  // The same for every write, and for every removal.
   let heldWrites: Promise<void> | undefined
   let releaseWrites: (() => void) | undefined
   let heldRemovals: Promise<void> | undefined
@@ -241,33 +241,39 @@ const world = (
 
     return { value: undefined }
   })
-  // Each removal command a compaction ran, its argument vector; and how many of
-  // the next removals the host refuses.
-  const removals: string[][] = []
+  // Each path the mod asked the host to remove; how many of the next removals
+  // the host refuses; and each command the mod ran, which it never should.
+  const removals: string[] = []
   let unremovable = 0
-  on('process.run', async ($, e) => {
-    removals.push([...e.argv])
+  const commands: string[][] = []
+  on('fs.remove', async ($, e) => {
+    const path = posix(e.path)
+    removals.push(path)
     await heldRemovals
-    const ended = {
-      stdout: '',
-      stderr: '',
-      isStdoutTruncated: false,
-      isStderrTruncated: false,
-    }
 
     if (unremovable > 0) {
       unremovable -= 1
 
-      return { value: { ...ended, exitCode: 1, stderr: 'Access is denied.' } }
+      return { deny: 'EPERM: operation not permitted' }
     }
 
-    // `rm -f <paths>`, or `cmd /c del /f /q <paths>` spelt with backslashes.
-    for (const path of e.argv.slice(e.argv[0] === 'rm' ? 2 : 5)) {
-      files.delete(posix(path))
-      written.delete(posix(path))
+    if ([...files.keys()].some(file => file.startsWith(`${path}/`))) {
+      return { deny: 'ENOTEMPTY: directory not empty' }
     }
 
-    return { value: { ...ended, exitCode: 0 } }
+    if (path.endsWith('.json') && !files.has(path)) {
+      return { deny: 'ENOENT: no such file or directory' }
+    }
+
+    files.delete(path)
+    written.delete(path)
+
+    return { value: undefined }
+  })
+  on('process.run', ($, e) => {
+    commands.push([...e.argv])
+
+    return { deny: 'no command runs here' }
   })
   on('session.root', () => ({ value: here }))
   on('session.id', () => ({ value: 'session-1' }))
@@ -423,6 +429,7 @@ const world = (
       here = path
     },
     removals,
+    commands,
     listings,
     store,
     failRemovals: (times: number) => {
@@ -3572,7 +3579,7 @@ test('an item whose title is over the limit is skipped whole, never cut, and one
       `- ${short}: Spaced out`,
     ].join('\n'),
   )
-  expect([...files.values()].some(text => text.includes('sss'))).toBe(false)
+  expect([...files.values()].some(text => text.includes('s'.repeat(50)))).toBe(false)
   expect(await full($, kept ?? '')).toMatch(`: ${atLimit}\n`)
   expect(toasts).toEqual(['WIP: 2 items recorded'])
 })
@@ -4203,14 +4210,14 @@ test('a closed item at rest for an hour is compacted into one file that reads th
   expect(old.createdAt).toBe(then - HOUR)
   expect(old.folds).toContain('lg04.json')
   expect(filesOf('lg04')[0]).not.toBe(`${DIR}/lg04.json`)
-  // One command removed the files of both.
-  expect(removals).toHaveLength(1)
-  expect(removals[0]?.slice(0, 2)).toEqual(['rm', '-f'])
-  expect(removals[0]).toHaveLength(2 + 3 + 2)
+  // The files of both went, each once, and no command ran.
+  expect(removals).toHaveLength(3 + 2)
+  expect(new Set(removals).size).toBe(3 + 2)
+  expect(held.commands).toEqual([])
 
-  // Nothing is left to compact: the next poll runs no command.
+  // Nothing is left to compact: the next poll removes nothing.
   await clock.advance(5000)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(3 + 2)
 })
 
 test('a session that sees a compacted record beside the files it replaces folds the item once, and a change made at that moment folds after it', async ($, on) => {
@@ -4270,38 +4277,47 @@ test('a compaction whose removal the host refuses is not written again, and the 
   closedAt(held, 'cl01cl01', 'Closed long ago', clock.now() - 2 * HOUR)
   await $.session.start(start)
   const before = await full($, 'cl01cl01')
-  failRemovals(1)
+  failRemovals(3)
 
   await clock.advance(10000)
   // The compacted file stands beside the three it replaces.
   expect(filesOf('cl01cl01')).toHaveLength(4)
   expect(await full($, 'cl01cl01')).toBe(before)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(3)
 
   await clock.advance(5 * MINUTE)
   expect(filesOf('cl01cl01')).toHaveLength(4)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(3)
 
   // The wait over, the next poll that lists the folder (one in thirty
   // seconds, the session being idle) removes them.
   await clock.advance(5 * MINUTE + 30_000)
   expect(filesOf('cl01cl01')).toHaveLength(1)
   expect(await full($, 'cl01cl01')).toBe(before)
-  expect(removals).toHaveLength(2)
+  expect(removals).toHaveLength(6)
 })
 
-test('on Windows the records a compaction replaced are removed with del, their paths spelt with backslashes', async ($, on) => {
-  const held = world(on, '/work/app', 'enter', {
-    env: { HOME: '/home/t', OS: 'Windows_NT' },
-  })
-  const { clock, filesOf, removals } = held
-  closedAt(held, 'cl01cl01', 'Closed long ago', clock.now() - 2 * HOUR)
+test('files another session removed first count as removed, so compaction goes on without a wait', async ($, on) => {
+  const held = world(on)
+  const { files, clock, filesOf, removals, holdRemovals, releaseRemovals } = held
+  const then = clock.now() - 2 * HOUR
+  closedAt(held, 'cl01cl01', 'Closed long ago', then)
   await $.session.start(start)
-
+  holdRemovals()
   await clock.advance(10000)
+  expect(removals).toHaveLength(3)
+  // The other session gets to them while these removals wait.
+  for (const path of removals) {
+    files.delete(path)
+  }
+  releaseRemovals()
+  await clock.settle()
+
+  // A failed removal would hold off the next compaction for ten minutes.
+  closedAt(held, 'cl02cl02', 'Closed as well', then)
+  await clock.advance(MINUTE)
   expect(filesOf('cl01cl01')).toHaveLength(1)
-  expect(removals[0]?.slice(0, 5)).toEqual(['cmd', '/c', 'del', '/f', '/q'])
-  expect(removals[0]?.[5]).toMatch(/^\\home\\t\\\.claude\\wip\\items\\cl01cl01\./)
+  expect(filesOf('cl02cl02')).toHaveLength(1)
 })
 
 // The folder the records were kept in while the plugin was called `backlog`,
@@ -4319,7 +4335,7 @@ const legacy = (id: string, title: string) => [
 ] as const
 
 test('a session start moves the records of the backlog folder into the WIP folder, and removes the old folder', async ($, on) => {
-  const { files, toasts, removals } = world(on)
+  const { files, toasts, removals, commands } = world(on)
   for (const [path, text] of [legacy('mv01mv01', 'Moved one'), legacy('mv02mv02', 'Moved two')]) {
     files.set(path, text)
   }
@@ -4328,10 +4344,8 @@ test('a session start moves the records of the backlog folder into the WIP folde
   expect([...files.keys()].filter(path => path.startsWith(`${LEGACY}/`))).toEqual([])
   expect([...files.keys()].filter(path => path.startsWith(`${DIR}/`))).toHaveLength(2)
   expect(toasts).toEqual(['WIP: moved 2 records from the backlog folder'])
-  expect(removals.slice(1)).toEqual([
-    ['rmdir', LEGACY],
-    ['rmdir', '/home/t/.claude/backlog'],
-  ])
+  expect(removals.slice(2)).toEqual([LEGACY, '/home/t/.claude/backlog'])
+  expect(commands).toEqual([])
   const listed = String((await call($, 'list', {})).result)
   expect(listed).toMatch('Moved one')
   expect(listed).toMatch('Moved two')
@@ -4349,7 +4363,7 @@ test('a record the WIP folder already has is not written again, and its old copy
   expect(toasts).toEqual(['WIP: moved 1 record from the backlog folder'])
 })
 
-test('with no backlog folder a session start moves nothing and runs no command', async ($, on) => {
+test('with no backlog folder a session start moves nothing and removes nothing', async ($, on) => {
   const { removals, toasts } = world(on)
   await $.session.start(start)
 
@@ -4374,29 +4388,6 @@ test('old records the host will not remove stay, are logged, and are moved again
   await $.session.start(start)
   expect(files.has(path)).toBe(false)
   expect(overwritten).toEqual([])
-})
-
-test('on Windows the backlog folder is moved with del and rmdir, its paths spelt with backslashes', async ($, on) => {
-  const { files, removals } = world(on, '/work/app', 'enter', {
-    env: { HOME: '/home/t', OS: 'Windows_NT' },
-  })
-  const [path, text] = legacy('mv05mv05', 'On Windows')
-  files.set(path, text)
-  await $.session.start(start)
-
-  expect(removals[0]?.slice(0, 6)).toEqual([
-    'cmd',
-    '/c',
-    'del',
-    '/f',
-    '/q',
-    path.replace(/\//g, '\\'),
-  ])
-  expect(removals.slice(1)).toEqual([
-    ['cmd', '/c', 'rmdir', '\\home\\t\\.claude\\backlog\\items'],
-    ['cmd', '/c', 'rmdir', '\\home\\t\\.claude\\backlog'],
-  ])
-  expect(files.has(path)).toBe(false)
 })
 
 test('after a minute with nothing new the folder is listed every thirty seconds, and a prompt or a change brings every poll back', async ($, on) => {
@@ -4942,7 +4933,7 @@ test('a compaction whose removal hangs holds up no call and no poll', async ($, 
   await $.session.start(start)
   holdRemovals()
   await clock.advance(10000)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(2)
 
   const before = listings.length
   expect(
@@ -4950,7 +4941,7 @@ test('a compaction whose removal hangs holds up no call and no poll', async ($, 
   ).toMatch(DEFECT.title)
   await clock.advance(5000)
   expect(listings.length).toBe(before + 2)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(2)
   releaseRemovals()
   await clock.settle()
 })

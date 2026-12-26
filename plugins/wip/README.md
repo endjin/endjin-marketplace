@@ -146,8 +146,7 @@ folded into one file, which names the files it replaces, and those are removed; 
 sees both folds the item once. A change made meanwhile, which the compacted file does not name,
 still applies after it. Three items are compacted a poll, beside the other work so a slow removal
 holds up nothing. The files a compacted one replaces are removed on a later poll, once it has been
-read back whole, and a removal the file system refuses is tried again ten minutes later. The removal
-runs `rm -f`, or `del` on Windows; a host without either leaves the files in place, read as before.
+read back whole, and a removal the file system refuses is tried again ten minutes later.
 
 The pane lists the current project's items; **All projects** shows the rest. An item from
 another project says so in its detail view, because acting on it runs in the session you are in,
