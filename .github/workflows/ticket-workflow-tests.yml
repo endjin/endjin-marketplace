@@ -1,0 +1,38 @@
+# Runs the offline test suites of the ticket-workflow plugin when a pull request or a push to main
+# changes the plugin, or the explain-diff-html skill that it depends on. The suites need bash, git,
+# jq, awk, sed and GNU grep, and no network. tests/run-all.sh finds and runs each suite, as the
+# README of the plugin says under "Develop the plugin". The evals call a model, so they do not run
+# here.
+name: ticket-workflow tests
+
+on:
+  pull_request:
+    paths:
+      - plugins/ticket-workflow/**
+      - plugins/code-review-tools/skills/explain-diff-html/**
+      - .github/workflows/ticket-workflow-tests.yml
+  push:
+    branches: [main]
+    paths:
+      - plugins/ticket-workflow/**
+      - plugins/code-review-tools/skills/explain-diff-html/**
+      - .github/workflows/ticket-workflow-tests.yml
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the build of the old commit.
+concurrency:
+  group: ticket-workflow-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The versions of the tools
+        run: bash --version | head -n 1 && jq --version && git --version
+      - name: The offline suites
+        run: bash plugins/ticket-workflow/tests/run-all.sh

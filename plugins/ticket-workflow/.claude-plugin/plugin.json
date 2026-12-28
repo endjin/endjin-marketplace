@@ -1,0 +1,14 @@
+{
+  "name": "ticket-workflow",
+  "displayName": "Ticket workflow",
+  "description": "Plans, implements, reviews and explains the work of a ticket, from the work item to a pull request that is ready to merge.",
+  "author": {
+    "name": "endjin",
+    "url": "https://endjin.com"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/endjin/endjin-marketplace/tree/main/plugins/ticket-workflow",
+  "repository": "https://github.com/endjin/endjin-marketplace",
+  "keywords": ["tickets", "work-items", "pull-requests", "azure-devops", "github", "planning", "code-review"],
+  "dependencies": ["code-review-tools"]
+}

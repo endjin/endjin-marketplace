@@ -1,0 +1,207 @@
+{
+  "101": {
+    "number": 101,
+    "title": "Export a report",
+    "state": "OPEN",
+    "updatedAt": "2026-12-04T10:00:00Z",
+    "issueType": {
+      "name": "Story"
+    },
+    "labels": {
+      "nodes": [
+        {
+          "name": "story"
+        },
+        {
+          "name": "needs-review"
+        }
+      ]
+    },
+    "parent": null,
+    "comments": {
+      "totalCount": 2
+    },
+    "subIssues": {
+      "nodes": [
+        {
+          "number": 103,
+          "repository": {
+            "nameWithOwner": "example-org/example-app"
+          }
+        },
+        {
+          "number": 106,
+          "repository": {
+            "nameWithOwner": "other-org/other-app"
+          }
+        }
+      ]
+    },
+    "projectItems": {
+      "nodes": [
+        {
+          "project": {
+            "number": 7,
+            "owner": {
+              "login": "example-org"
+            }
+          },
+          "status": {
+            "name": "In Progress"
+          },
+          "role": null
+        },
+        {
+          "project": {
+            "number": 9,
+            "owner": {
+              "login": "example-org"
+            }
+          },
+          "status": {
+            "name": "Elsewhere"
+          },
+          "role": null
+        }
+      ]
+    }
+  },
+  "102": {
+    "number": 102,
+    "title": "Fix the\ttotal",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-05T09:00:00Z",
+    "issueType": {
+      "name": "Defect"
+    },
+    "labels": {
+      "nodes": [
+        {
+          "name": "Defect"
+        }
+      ]
+    },
+    "parent": {
+      "number": 101,
+      "repository": {
+        "nameWithOwner": "other-org/other-app"
+      }
+    },
+    "comments": {
+      "totalCount": 0
+    },
+    "subIssues": {
+      "nodes": []
+    },
+    "projectItems": {
+      "nodes": []
+    }
+  },
+  "103": {
+    "number": 103,
+    "title": "Add the export button",
+    "state": "OPEN",
+    "updatedAt": "2026-12-04T11:00:00Z",
+    "issueType": {
+      "name": "Chore"
+    },
+    "labels": {
+      "nodes": [
+        {
+          "name": "chore"
+        }
+      ]
+    },
+    "parent": {
+      "number": 101,
+      "repository": {
+        "nameWithOwner": "example-org/example-app"
+      }
+    },
+    "comments": {
+      "totalCount": 0
+    },
+    "subIssues": {
+      "nodes": []
+    },
+    "projectItems": {
+      "nodes": []
+    }
+  },
+  "104": {
+    "number": 104,
+    "title": "Write the release notes",
+    "state": "OPEN",
+    "updatedAt": "2026-12-04T12:00:00Z",
+    "issueType": {
+      "name": "Question"
+    },
+    "labels": {
+      "nodes": []
+    },
+    "parent": null,
+    "comments": {
+      "totalCount": 1
+    },
+    "subIssues": {
+      "nodes": []
+    },
+    "projectItems": {
+      "nodes": []
+    }
+  },
+  "106": {
+    "number": 106,
+    "title": "An issue that only another repo names",
+    "state": "OPEN",
+    "updatedAt": "2026-12-04T10:00:00Z",
+    "issueType": {
+      "name": "Story"
+    },
+    "labels": {
+      "nodes": [
+        {
+          "name": "story"
+        },
+        {
+          "name": "needs-review"
+        }
+      ]
+    },
+    "parent": null,
+    "comments": {
+      "totalCount": 2
+    },
+    "subIssues": {
+      "nodes": []
+    },
+    "projectItems": {
+      "nodes": [
+        {
+          "project": {
+            "number": 7,
+            "owner": {
+              "login": "example-org"
+            }
+          },
+          "status": {
+            "name": "In Progress"
+          },
+          "role": null
+        },
+        {
+          "project": {
+            "number": 9,
+            "owner": {
+              "login": "example-org"
+            }
+          },
+          "status": {
+            "name": "Elsewhere"
+          },
+          "role": null
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "44444444-4444-4444-4444-444444444444",
+  "name": "example-app",
+  "url": "https://dev.azure.com/example-org/Example%20Basic/_apis/git/repositories/44444444-4444-4444-4444-444444444444",
+  "project": {
+    "id": "11111111-1111-1111-1111-111111111111",
+    "name": "Example Basic",
+    "state": "wellFormed"
+  },
+  "defaultBranch": "refs/heads/main",
+  "remoteUrl": "https://dev.azure.com/example-org/Example%20Basic/_git/example-app",
+  "isDisabled": false
+}

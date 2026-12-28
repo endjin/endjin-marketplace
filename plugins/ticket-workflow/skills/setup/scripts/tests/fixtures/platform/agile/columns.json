@@ -1,0 +1,56 @@
+{
+  "count": 5,
+  "value": [
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "New",
+      "itemLimit": 0,
+      "stateMappings": {
+        "User Story": "New",
+        "Bug": "New"
+      },
+      "columnType": "incoming"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Ready",
+      "itemLimit": 0,
+      "stateMappings": {
+        "User Story": "New",
+        "Bug": "New"
+      },
+      "columnType": "inProgress"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Active",
+      "itemLimit": 0,
+      "stateMappings": {
+        "User Story": "Active",
+        "Bug": "Active"
+      },
+      "columnType": "inProgress",
+      "isSplit": true
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Resolved",
+      "itemLimit": 0,
+      "stateMappings": {
+        "User Story": "Resolved",
+        "Bug": "Resolved"
+      },
+      "columnType": "inProgress"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Closed",
+      "itemLimit": 0,
+      "stateMappings": {
+        "User Story": "Closed",
+        "Bug": "Closed"
+      },
+      "columnType": "outgoing"
+    }
+  ]
+}

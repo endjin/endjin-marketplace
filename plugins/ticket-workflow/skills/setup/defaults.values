@@ -1,0 +1,82 @@
+# The defaults of the setup skill. One line for each binding of shared/project-template.md that the
+# skill neither detects in the repo nor reads from the platform. The skill shows each value to the
+# user, who keeps it or gives another. scripts/render-bindings.sh reads this file.
+#
+# `default` keeps the text of the template, which is a rule of the workflow, not a fact of a project.
+# `none` leaves an optional binding empty, so that its step does not run.
+
+# The bindings block. The github.* keys are empty on Azure DevOps. On GitHub, github/derive.sh gives
+# each of them, and gives each ado.* key as none.
+github.repo = none
+github.roles = none
+github.role_field = none
+github.iteration = none
+github.project = none
+github.iteration_field = none
+github.status_field = none
+branch.prefixes = feature, bugfix
+branch.merge_method = squash
+folders.worktree = none
+folders.run = none
+build.app_start = none
+build.app_stop = none
+docs.root = none
+docs.exclude = none
+docs.wiki = no
+docs.wiki_max_path = none
+docs.adr_glob = none
+docs.nfr_glob = none
+docs.adr_status = none
+docs.adr_sections = none
+docs.adr_index = none
+docs.adr_max_words = none
+docs.adr_max_code_spans = none
+docs.level_of_detail = none
+docs.glossary = none
+docs.sentence_limit = none
+docs.sentence_exempt = none
+docs.product_paths = none
+docs.spelling = none
+writing.session_rules = no
+writing.sentence_rules = none
+writing.ticket_register = none
+writing.docs_register = none
+
+# The rules of the workflow.
+row:Sub-item under a sub-item = default
+row:Default branch = default
+row:Branch name = default
+row:Merge = default
+row:Stack upkeep = default
+row:When a decision needs a record = default
+row:Filename = default
+row:File naming rules = default
+row:Index = default
+row:Writing register = default
+
+# The board columns. The skill asks for them, from the columns of the board.
+row:From = none
+row:To = none
+row:Done column = none
+
+# The optional bindings.
+row:Agent instructions file = none
+row:Commands = none
+row:Tool restore = none
+row:App verification = none
+row:PR build = none
+row:Parallel chains = none
+row:Build capacity = none
+row:Code review = The `code-review` skill.
+row:Documentation review = none
+row:Documentation paths = none
+row:Diff explanation = The `ticket-workflow:explain-pr` skill.
+row:Design principles = none
+row:Decision records = none
+row:Approval of a record = none
+row:Approval registers = none
+row:Extra plan checks = none
+row:Extra review checks = none
+row:Docs conventions = none
+row:Product name = none
+row:Folder = none

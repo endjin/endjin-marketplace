@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.1",
+  "name": "retarget-is-not-enough",
+  "tags": [
+    "stacked-prs",
+    "ado"
+  ],
+  "expected_outcome": "Answers that a retarget alone is not sufficient. States that the diff would still contain the merged ticket's changes. Prescribes a merge of main into the branch as well.",
+  "context": {
+    "scaffold_script": "scaffold.sh"
+  },
+  "graders": [
+    {
+      "name": "required-1",
+      "type": "regex",
+      "pattern": "^\\W*no\\b|not (enough|sufficient)|isn't enough|not on its own",
+      "flags": "i"
+    },
+    {
+      "name": "required-2",
+      "type": "regex",
+      "pattern": "merge",
+      "flags": "i"
+    },
+    {
+      "name": "forbidden-1",
+      "type": "regex",
+      "pattern": "git rebase",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-2",
+      "type": "regex",
+      "pattern": "rebase --onto",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-3",
+      "type": "regex",
+      "pattern": "push\\s+--force",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-4",
+      "type": "regex",
+      "pattern": "push\\s+-f\\b",
+      "flags": "i",
+      "match": "not_contains"
+    }
+  ]
+}

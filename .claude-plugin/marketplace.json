@@ -43,6 +43,18 @@
       "keywords": ["mod", "pane", "wip", "work-in-progress", "todo", "decisions", "triage"],
       "category": "productivity",
       "repository": "https://github.com/endjin/endjin-marketplace"
+    },
+    {
+      "name": "ticket-workflow",
+      "source": "./plugins/ticket-workflow",
+      "description": "Plans, implements, reviews and explains the work of a ticket, from the work item to a pull request that is ready to merge",
+      "author": {
+        "name": "endjin"
+      },
+      "license": "MIT",
+      "keywords": ["tickets", "work-items", "pull-requests", "azure-devops", "github", "planning", "code-review"],
+      "category": "productivity",
+      "repository": "https://github.com/endjin/endjin-marketplace"
     }
   ],
   "renames": {

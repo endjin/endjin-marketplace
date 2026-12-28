@@ -1,0 +1,13 @@
+{
+  "full_name": "example-user/example-tool",
+  "name": "example-tool",
+  "owner": {
+    "login": "example-user",
+    "type": "User"
+  },
+  "default_branch": "trunk",
+  "allow_squash_merge": true,
+  "allow_merge_commit": true,
+  "allow_rebase_merge": false,
+  "delete_branch_on_merge": false
+}

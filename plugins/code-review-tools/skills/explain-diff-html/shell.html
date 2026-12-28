@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{PR NUMBER, OR THE BRANCH}} &#8212; {{TITLE}}</title>
+
+<!--
+  PAGE SHELL for the explanation of a code change, such as a pull request, a branch or a diff.
+
+  Write the page to the path that SKILL.md gives, with the Write tool, and fill the
+  {{PLACEHOLDERS}}. Do not assemble it with a script. Leave out a field that does not apply, such
+  as the PR number or the work items of a local change. Everything below the "PER-PR DIAGRAM
+  VOCABULARY" marker in the stylesheet is yours to replace.
+
+  The rules that govern this file are in SKILL.md, beside this file.
+  Read that file first. The ones this shell already encodes for you:
+
+    * Self-contained. No external stylesheet, script, font or image. Never add a
+      <link rel="stylesheet"> pointing at a shared file, however tempting - these
+      pages travel outside the folder and degrade silently to unstyled text.
+    * The quiz <h2> keeps id="quiz" for the table of contents; the card container
+      is id="quiz-cards". They must not share an id.
+    * Every code block is a <pre>, which carries white-space: pre.
+    * The masthead carries no PR status - see the note on the facts block.
+
+  The one this shell CANNOT encode, so check it yourself before saving:
+
+    * Vary the position of the correct answer across the quiz questions. Writing
+      the right answer first every time is the default failure. The example data
+      below puts ok:true at index 2 then index 0 to make the point. The example has
+      two questions; the page needs five.
+-->
+
+<style>
+  :root {
+    --ink: #14181d;
+    --ink-soft: #4b5563;
+    --ink-faint: #7c8794;
+    --rule: #e3e7ec;
+    --paper: #fdfdfc;
+    --panel: #f5f7f9;
+    --accent: #1f6f8b;
+    --accent-soft: #e7f1f5;
+    --good: #1c7a4d;
+    --good-soft: #e6f3ec;
+    --bad: #a33a2c;
+    --bad-soft: #fbeae7;
+    --warn: #8a6212;
+    --warn-soft: #fbf3e2;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .wrap {
+    /* Full available width: a fixed 250px rail for the TOC, everything else to the content. */
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 0 32px 120px;
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 56px;
+    align-items: start;
+  }
+  nav.toc { grid-column: 1; grid-row: 2; }
+  main { grid-column: 2; grid-row: 2; }
+
+  header.masthead {
+    grid-column: 1 / -1;
+    border-bottom: 1px solid var(--rule);
+    padding: 56px 0 28px;
+    margin-bottom: 44px;
+  }
+
+  header.masthead .kicker {
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 12px;
+  }
+
+  header.masthead h1 {
+    font-size: clamp(30px, 4.4vw, 46px);
+    line-height: 1.14;
+    letter-spacing: -0.02em;
+    margin: 0 0 14px;
+    max-width: 22em;
+  }
+
+  header.masthead p.standfirst {
+    font-size: 20px;
+    color: var(--ink-soft);
+    margin: 0 0 24px;
+    max-width: 40em;
+  }
+
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 28px;
+    font-size: 14px;
+    color: var(--ink-faint);
+    font-family: var(--mono);
+  }
+  .facts b { color: var(--ink-soft); font-weight: 600; }
+
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    font-size: 14.5px;
+    border-left: 2px solid var(--rule);
+    padding-left: 18px;
+  }
+  nav.toc strong {
+    display: block;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin-bottom: 12px;
+  }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; }
+  nav.toc ol ol { padding-left: 14px; margin: 4px 0 8px; font-size: 13.5px; }
+  nav.toc li { margin: 5px 0; }
+  nav.toc a { color: var(--ink-soft); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+
+  main { min-width: 0; }
+
+  h2 {
+    font-size: 30px;
+    letter-spacing: -0.015em;
+    margin: 72px 0 8px;
+    padding-top: 10px;
+    scroll-margin-top: 20px;
+  }
+  h2:first-of-type { margin-top: 0; }
+  h2 .num { color: var(--ink-faint); font-family: var(--mono); font-size: 20px; margin-right: 10px; font-weight: 500; }
+
+  h3 {
+    font-size: 21px;
+    margin: 44px 0 6px;
+    letter-spacing: -0.01em;
+    scroll-margin-top: 20px;
+  }
+  h4 { font-size: 17px; margin: 28px 0 4px; }
+
+  p { margin: 14px 0; }
+  ul, ol { margin: 14px 0; padding-left: 26px; }
+  li { margin: 7px 0; }
+  a { color: var(--accent); }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.87em;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 1px 5px;
+    overflow-wrap: break-word;
+  }
+
+  pre {
+    white-space: pre;
+    overflow-x: auto;
+    background: #1b2027;
+    color: #e6edf3;
+    border-radius: 8px;
+    padding: 16px 18px;
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    margin: 20px 0;
+    -webkit-overflow-scrolling: touch;
+  }
+  pre code {
+    white-space: pre;
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+  pre .c { color: #8b9aa9; font-style: italic; }
+  pre .k { color: #9fc7f0; }
+  pre .s { color: #b6dfa5; }
+  pre .hl { color: #ffd479; }
+  pre .del { color: #f2a49b; }
+  pre .add { color: #a6dfa0; }
+
+  figure {
+    margin: 30px 0;
+    padding: 0;
+  }
+  figcaption {
+    font-size: 14px;
+    color: var(--ink-faint);
+    margin-top: 12px;
+    line-height: 1.5;
+  }
+  figcaption b { color: var(--ink-soft); }
+
+  .diagram {
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: #fff;
+    padding: 22px;
+    overflow-x: auto;
+  }
+
+  .flow {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    min-width: min-content;
+  }
+  .flow.vert { flex-direction: column; align-items: stretch; }
+
+  .node {
+    flex: 1 1 0;
+    min-width: 130px;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 12px 13px;
+    background: var(--panel);
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .node .title {
+    font-weight: 650;
+    font-size: 13px;
+    display: block;
+    margin-bottom: 5px;
+  }
+  .node .sub { color: var(--ink-faint); font-size: 12.5px; }
+  .node code { font-size: 12px; background: #fff; }
+  .node.acc { background: var(--accent-soft); border-color: #bcd8e2; }
+  .node.good { background: var(--good-soft); border-color: #bfdfcd; }
+  .node.bad { background: var(--bad-soft); border-color: #ecc4bd; }
+  .node.warn { background: var(--warn-soft); border-color: #e6d5ac; }
+  .node.plain { background: #fff; }
+
+  .arrow {
+    flex: 0 0 auto;
+    align-self: center;
+    color: var(--ink-faint);
+    font-size: 20px;
+    padding: 0 2px;
+    white-space: nowrap;
+  }
+  .arrow .lbl {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent);
+    text-align: center;
+    line-height: 1.3;
+  }
+
+  .stack { display: flex; flex-direction: column; gap: 8px; flex: 1 1 0; min-width: 150px; }
+
+  /* record cards */
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; }
+  .card {
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    background: #fff;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    min-width: 200px;
+    flex: 1 1 220px;
+  }
+  .card .cardhead {
+    font-weight: 700;
+    color: var(--accent);
+    display: block;
+    margin-bottom: 4px;
+    word-break: break-all;
+  }
+  .card .none { color: var(--ink-faint); }
+
+  /* fake UI */
+  .ui {
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #fff;
+    font-size: 13.5px;
+    min-width: 460px;
+  }
+  .ui .bar {
+    background: var(--panel);
+    border-bottom: 1px solid var(--rule);
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ui .bar .t { font-weight: 650; margin-right: auto; }
+  .btn {
+    border: 1px solid #b9c3cd;
+    background: #fff;
+    border-radius: 5px;
+    padding: 3px 9px;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .ui table { width: 100%; border-collapse: collapse; }
+  .ui th {
+    text-align: left;
+    font-size: 11.5px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--rule);
+    font-weight: 600;
+  }
+  .ui td {
+    padding: 7px 12px;
+    border-bottom: 1px solid #f0f3f5;
+    vertical-align: top;
+    font-size: 13px;
+  }
+  .ui td.dim { color: var(--ink-faint); }
+
+  table.plain {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 22px 0;
+    font-size: 14.5px;
+    display: block;
+    overflow-x: auto;
+    white-space: normal;
+  }
+  table.plain th {
+    text-align: left;
+    padding: 9px 12px;
+    border-bottom: 2px solid var(--rule);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-faint);
+  }
+  table.plain td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  table.plain code { font-size: 12.5px; }
+
+  .callout {
+    border-left: 3px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 0 8px 8px 0;
+    padding: 14px 18px;
+    margin: 24px 0;
+    font-size: 15.5px;
+  }
+  .callout .label {
+    display: block;
+    font-size: 11.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .callout p:first-of-type { margin-top: 0; }
+  .callout p:last-child { margin-bottom: 0; }
+  .callout.edge { border-color: var(--warn); background: var(--warn-soft); }
+  .callout.edge .label { color: var(--warn); }
+  .callout.trap { border-color: var(--bad); background: var(--bad-soft); }
+  .callout.trap .label { color: var(--bad); }
+  .callout.def { border-color: var(--good); background: var(--good-soft); }
+  .callout.def .label { color: var(--good); }
+
+  details.aside {
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 22px 0;
+    background: var(--panel);
+    font-size: 15.5px;
+  }
+  details.aside summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  details.aside[open] summary { margin-bottom: 8px; }
+
+  .filepath {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink-faint);
+    margin: 20px 0 -8px;
+    word-break: break-all;
+  }
+  /* A CSS string needs a CSS escape. <style> is a raw text element, so an HTML character
+     reference here renders as its own literal text rather than the glyph. */
+  .filepath::before { content: "\25B8 "; color: var(--accent); }
+
+  /* quiz */
+  .quiz { counter-reset: q; }
+  .q {
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 20px 22px;
+    margin: 22px 0;
+    background: #fff;
+  }
+  .q .qnum {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .q .qtext { font-weight: 600; margin: 6px 0 14px; font-size: 17px; }
+  .q .opts { display: flex; flex-direction: column; gap: 8px; }
+  .q button.opt {
+    text-align: left;
+    font: inherit;
+    font-size: 15px;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 7px;
+    padding: 11px 14px;
+    cursor: pointer;
+    color: var(--ink);
+    transition: background 0.12s, border-color 0.12s;
+    line-height: 1.5;
+  }
+  .q button.opt:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+  .q button.opt:disabled { cursor: default; }
+  .q button.opt .mark { font-weight: 700; margin-right: 8px; font-family: var(--mono); }
+  .q button.opt.correct { background: var(--good-soft); border-color: #86bd9f; }
+  .q button.opt.wrong { background: var(--bad-soft); border-color: #dda69c; }
+  .q button.opt.muted { opacity: 0.55; }
+  .q .fb {
+    margin-top: 14px;
+    padding: 12px 15px;
+    border-radius: 7px;
+    font-size: 15px;
+    display: none;
+    line-height: 1.55;
+  }
+  .q .fb.show { display: block; }
+  .q .fb.right { background: var(--good-soft); border-left: 3px solid var(--good); }
+  .q .fb.nope { background: var(--bad-soft); border-left: 3px solid var(--bad); }
+  .q .fb b { display: block; margin-bottom: 3px; }
+
+  #score {
+    margin-top: 26px;
+    padding: 14px 18px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    font-size: 15.5px;
+  }
+
+  footer.end {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-top: 80px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+    font-size: 14px;
+    color: var(--ink-faint);
+  }
+
+@media (max-width: 900px) {
+    .wrap {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      padding: 0 18px 80px;
+    }
+    header.masthead, nav.toc, main, footer.end {
+      grid-column: 1;
+      grid-row: auto;
+    }
+    nav.toc {
+      position: static;
+      border-left: none;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      padding: 16px 0;
+      margin-bottom: 32px;
+    }
+    body { font-size: 16.5px; }
+    header.masthead { padding-top: 36px; margin-bottom: 24px; }
+    .flow { flex-direction: column; }
+    .arrow { transform: rotate(90deg); padding: 4px 0; }
+    .arrow .lbl { transform: rotate(-90deg); }
+  }
+
+/* ------------------------------------------------------------------ *
+ * PER-PR DIAGRAM VOCABULARY
+ *
+ * Everything above is the shared shell, common to every explanation.
+ * Leave it alone.
+ *
+ * Add the classes your own diagrams need below, and delete this comment.
+ * Examples of the shape this takes: a timeline strip (.tl), a row of KPI
+ * tiles (.tiles), proportion bars (.bars / .barseg).
+ * Keep the count small and reuse a family across sections, as the skill asks.
+ * ------------------------------------------------------------------ */
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header class="masthead">
+  <p class="kicker">{{PRODUCT}} &#183; PR {{NUMBER}} &#183; {{WORK ITEMS}}</p>
+  <h1>{{A TITLE THAT SAYS WHAT THE CHANGE MEANS, NOT WHAT IT TOUCHES}}</h1>
+  <p class="standfirst">
+    {{Two or three sentences. What could the system not do before, what can it do now, and why
+    was that hard. Written for someone who has not seen the diff.}}
+  </p>
+  <div class="facts">
+    <!-- Facts only, and only ones that stay true. No PR status: every explanation is
+         written while the PR is open, so the field says the same thing every time and
+         is wrong the moment the PR merges. The footer date carries the timing.
+         Leave out a fact that the change does not have, such as work items. -->
+    <span><b>Author</b> {{NAME}}</span>
+    <span><b>Branch</b> {{SOURCE BRANCH}}</span>
+    <span><b>Size</b> {{N}} files, +{{N}} / &#8722;{{N}}</span>
+    <span><b>Work items</b> {{IDS}}</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#background">1 &#183; Background</a>
+      <ol>
+        <li><a href="#bg-one">{{Sub-section}}</a></li>
+      </ol>
+    </li>
+    <li><a href="#intuition">2 &#183; Intuition</a>
+      <ol>
+        <li><a href="#in-one">{{Sub-section}}</a></li>
+      </ol>
+    </li>
+    <li><a href="#code">3 &#183; The code</a>
+      <ol>
+        <li><a href="#c-one">{{Sub-section}}</a></li>
+      </ol>
+    </li>
+    <li><a href="#quiz">4 &#183; Quiz</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<h2 id="background"><span class="num">1</span>Background</h2>
+
+<p>
+  {{Open by telling the reader how to skip. State which sub-section a familiar reader should
+  start at, and confirm that nothing later depends on reading all of it.}}
+</p>
+
+<h3 id="bg-one">{{Sub-section}}</h3>
+
+<p>{{Deep background first, for a reader who knows none of this area. Then narrow to the part
+the change actually touches.}}</p>
+
+<!-- CALLOUTS: .def defines a term, .edge marks an edge case, .trap marks a hazard. -->
+<div class="callout def">
+  <span class="label">Definition &#183; {{term}}</span>
+  <p>{{What it means in this codebase. Use the terms of the glossary of the repo, when the caller names one.}}</p>
+</div>
+
+<h2 id="intuition"><span class="num">2</span>Intuition</h2>
+
+<h3 id="in-one">{{Sub-section}}</h3>
+
+<p>{{The essence, not the details. Concrete examples with toy data beat prose.}}</p>
+
+<!-- DIAGRAMS: reuse one or two families across the whole page. -->
+<figure>
+  <div class="diagram">
+    <div class="flow">
+      <div class="node"><div class="title">{{Component}}</div><div class="sub">{{example data}}</div></div>
+      <div class="arrow"><span class="lbl">{{what moves}}</span></div>
+      <div class="node acc"><div class="title">{{Component}}</div><div class="sub">{{example data}}</div></div>
+    </div>
+  </div>
+  <figcaption><b>Figure 1.</b> {{What the reader should take from it.}}</figcaption>
+</figure>
+
+<div class="callout trap">
+  <span class="label">Trap &#183; {{the hazard in one phrase}}</span>
+  <p>{{Why a reasonable reading of the code is wrong here.}}</p>
+</div>
+
+<h2 id="code"><span class="num">3</span>The code</h2>
+
+<h3 id="c-one">{{Sub-section}}</h3>
+
+<p>{{Group the changes so they tell a story. File order is rarely that story.}}</p>
+
+<p class="filepath">{{path/to/file}}</p>
+
+<pre><code><span class="c">{{comment}} pre carries white-space: pre - never swap it for a styled div</span>
+<span class="k">{{keyword}}</span> {{signature}}
+<span class="add">+   {{an added line}}</span>
+<span class="del">-   {{a removed line}}</span>
+    {{context}} <span class="hl">{{the line that matters}}</span>
+</code></pre>
+
+<details class="aside">
+  <summary>{{An aside a reader can skip}}</summary>
+  <p>{{Detail that would break the narrative thread if left inline.}}</p>
+</details>
+
+<h2 id="quiz"><span class="num">4</span>Quiz</h2>
+
+<p>
+  {{Five questions on the substance. Each has one best answer, and the feedback explains the
+  reasoning either way.}}
+</p>
+
+<div class="quiz" id="quiz-cards"></div>
+<div id="score">Answer the questions above to see how you did.</div>
+
+</main>
+
+<footer class="end">
+  Generated from <code>{{THE DIFF COMMAND}}</code> for PR {{NUMBER}} ({{WORK ITEMS}}) in
+  <code>{{REPO}}</code>, on {{DATE}}.
+  Primary sources: {{the diff, and what else you read}}. A point-in-time record &#8212; the code may
+  have moved on.
+</footer>
+
+</div>
+
+<script>
+const QUESTIONS = [
+  {
+    q: "{{A question that needs the PR to answer. Medium difficulty, not a gotcha.}}",
+    options: [
+      { t: "{{A wrong answer someone could believe}}", ok: false, fb: "{{Why it is wrong, and what it describes instead.}}" },
+      { t: "{{Another plausible wrong answer}}", ok: false, fb: "{{Why it is wrong.}}" },
+      { t: "{{The right answer}}", ok: true, fb: "{{Confirm, then add the thing the question could not fit.}}" },
+      { t: "{{A fourth option}}", ok: false, fb: "{{Why it is wrong.}}" }
+    ]
+  },
+  {
+    // ok:true sits at a different index here on purpose - see the note at the top of this file.
+    q: "{{The second question.}}",
+    options: [
+      { t: "{{The right answer}}", ok: true, fb: "{{Confirm and extend.}}" },
+      { t: "{{Wrong}}", ok: false, fb: "{{Why.}}" },
+      { t: "{{Wrong}}", ok: false, fb: "{{Why.}}" },
+      { t: "{{Wrong}}", ok: false, fb: "{{Why.}}" }
+    ]
+  }
+];
+
+const LETTERS = ['A', 'B', 'C', 'D'];
+let answered = 0;
+let correct = 0;
+
+const container = document.getElementById('quiz-cards');
+const scoreEl = document.getElementById('score');
+
+QUESTIONS.forEach((question, qi) => {
+  const card = document.createElement('div');
+  card.className = 'q';
+
+  const num = document.createElement('div');
+  num.className = 'qnum';
+  num.textContent = 'Question ' + (qi + 1) + ' of ' + QUESTIONS.length;
+  card.appendChild(num);
+
+  const text = document.createElement('div');
+  text.className = 'qtext';
+  text.innerHTML = question.q;
+  card.appendChild(text);
+
+  const opts = document.createElement('div');
+  opts.className = 'opts';
+
+  const fb = document.createElement('div');
+  fb.className = 'fb';
+
+  question.options.forEach((option, oi) => {
+    const btn = document.createElement('button');
+    btn.className = 'opt';
+    btn.type = 'button';
+    btn.innerHTML = '<span class="mark">' + LETTERS[oi] + '</span>' + option.t;
+    btn.addEventListener('click', () => {
+      if (card.dataset.done === 'yes') return;
+      card.dataset.done = 'yes';
+
+      answered += 1;
+      if (option.ok) correct += 1;
+
+      Array.from(opts.children).forEach((other, oj) => {
+        other.disabled = true;
+        if (question.options[oj].ok) {
+          other.classList.add('correct');
+        } else if (oj === oi) {
+          other.classList.add('wrong');
+        } else {
+          other.classList.add('muted');
+        }
+      });
+
+      fb.className = 'fb show ' + (option.ok ? 'right' : 'nope');
+      fb.innerHTML = '<b>' + (option.ok ? 'Correct' : 'Not quite') + '</b>' + option.fb;
+
+      const pct = Math.round((correct / answered) * 100);
+      scoreEl.innerHTML = '<b>' + correct + ' / ' + answered + '</b> correct so far (' + pct + '%)' +
+        (answered === QUESTIONS.length
+          ? (correct === QUESTIONS.length
+              ? ' — full marks. You have the substance of this PR.'
+              : ' — worth re-reading the sections behind any you missed; each answer above names the one.')
+          : '');
+    });
+    opts.appendChild(btn);
+  });
+
+  card.appendChild(opts);
+  card.appendChild(fb);
+  container.appendChild(card);
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "id": "11111111-1111-1111-1111-111111111111",
+  "name": "Example Agile",
+  "url": "https://dev.azure.com/example-org/_apis/projects/11111111-1111-1111-1111-111111111111",
+  "state": "wellFormed",
+  "revision": 42,
+  "visibility": "private",
+  "defaultTeam": {
+    "id": "22222222-2222-2222-2222-222222222222",
+    "name": "Example Agile Team",
+    "url": "https://dev.azure.com/example-org/_apis/projects/11111111-1111-1111-1111-111111111111/teams/22222222-2222-2222-2222-222222222222"
+  }
+}

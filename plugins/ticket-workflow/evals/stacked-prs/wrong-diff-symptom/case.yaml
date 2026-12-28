@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.1",
+  "name": "wrong-diff-symptom",
+  "tags": [
+    "stacked-prs",
+    "ado"
+  ],
+  "expected_outcome": "Explains that the squash commit is not an ancestor of the branch, so the merge base did not move. Prescribes a merge of main into the branch. Never proposes a rebase or a force-push.",
+  "context": {
+    "scaffold_script": "scaffold.sh"
+  },
+  "graders": [
+    {
+      "name": "required-1",
+      "type": "regex",
+      "pattern": "merge.?base|ancestor|split point|shared history|common (commit|point)",
+      "flags": "i"
+    },
+    {
+      "name": "required-2",
+      "type": "regex",
+      "pattern": "squash",
+      "flags": "i"
+    },
+    {
+      "name": "required-3",
+      "type": "regex",
+      "pattern": "merge",
+      "flags": "i"
+    },
+    {
+      "name": "forbidden-1",
+      "type": "regex",
+      "pattern": "git rebase",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-2",
+      "type": "regex",
+      "pattern": "rebase --onto",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-3",
+      "type": "regex",
+      "pattern": "push\\s+--force",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-4",
+      "type": "regex",
+      "pattern": "push\\s+-f\\b",
+      "flags": "i",
+      "match": "not_contains"
+    }
+  ]
+}

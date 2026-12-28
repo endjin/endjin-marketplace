@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# A stub of the Azure CLI for the tests of the setup scripts. It never reaches the network.
+#
+# It answers `az rest --url <url>` from the folder AZ_FIXTURE_DIR, which holds the answers of one
+# invented project, as read-platform.sh saves them. It logs each URL to AZ_STUB_LOG. A name that the
+# project does not have, such as a wrong team, board, repo, type or field, gives an error, as the
+# service does. A URL that matches the glob AZ_FAIL gives an error too.
+set -euo pipefail
+url=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --url) url=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+d=${AZ_FIXTURE_DIR:?}
+printf '%s\n' "$url" >> "${AZ_STUB_LOG:-/dev/null}"
+
+fail() { echo "ERROR: $1" >&2; exit 1; }
+enc() { jq -rn --arg v "$1" '$v | @uri'; }
+# shellcheck disable=SC2053
+if [ -n "${AZ_FAIL:-}" ] && [[ $url == $AZ_FAIL ]]; then fail "(403) Forbidden"; fi
+
+project=$(jq -r .name "$d/project.json")
+team=$(jq -r .name "$d/team.json")
+board=$(jq -r .requirementBacklog.name "$d/backlog.json")
+P=$(enc "$project") T=$(enc "$team") B=$(enc "$board")
+path=${url#https://dev.azure.com/example-org}
+path=${path%%\?*}
+
+case $path in
+  /_apis/projects) cat "$d/project.json" ;;
+  "/_apis/projects/$P") cat "$d/project.json" ;;
+  /_apis/projects/*/teams/*)
+    [ "$path" = "/_apis/projects/$P/teams/$T" ] || fail "(404) The team does not exist: $path"
+    cat "$d/team.json" ;;
+  /_apis/projects/*) fail "(404) The project does not exist: $path" ;;
+  /_apis/work/processes) cat "$d/processes.json" ;;
+  "/$P/_apis/wit/workitemtypes") cat "$d/types.json" ;;
+  "/$P/_apis/wit/workitemtypecategories") cat "$d/categories.json" ;;
+  "/$P/_apis/wit/workitemtypes/"*/states)
+    t=${path#"/$P/_apis/wit/workitemtypes/"}; t=${t%/states}
+    [ -f "$d/states/$t.json" ] || fail "(404) The work item type does not exist: $t"
+    cat "$d/states/$t.json" ;;
+  "/$P/_apis/wit/fields/"*)
+    f=${path#"/$P/_apis/wit/fields/"}
+    { jq -r '.value[].fields[].referenceName' "$d/types.json"; jq -r '.backlogFields.typeFields[]' "$d/backlog.json"; } | grep -qxF -- "$f" \
+      || fail "(404) The field does not exist: $f"
+    jq -n --arg f "$f" '{referenceName: $f, name: $f, type: "double"}' ;;
+  "/$P/_apis/wit/classificationnodes/iterations"*)
+    echo '{"id":1,"name":"Iterations","structureType":"iteration","hasChildren":true}' ;;
+  "/$P/_apis/git/repositories/"*)
+    r=${path#"/$P/_apis/git/repositories/"}
+    jq -e --arg r "$r" '.name == $r or .id == $r' "$d/repo.json" > /dev/null || fail "(404) The repository does not exist: $r"
+    cat "$d/repo.json" ;;
+  "/$P/$T/_apis/work/teamsettings/iterations") cat "$d/iterations.json" ;;
+  "/$P/$T/_apis/work/teamsettings") cat "$d/teamsettings.json" ;;
+  "/$P/$T/_apis/work/backlogconfiguration") cat "$d/backlog.json" ;;
+  "/$P/$T/_apis/work/boards") cat "$d/boards.json" ;;
+  "/$P/$T/_apis/work/boards/$B/columns") cat "$d/columns.json" ;;
+  "/$P/$T/_apis/work/boards/"*) fail "(404) The board does not exist: $path" ;;
+  *) fail "(404) az stub: no answer for $url" ;;
+esac

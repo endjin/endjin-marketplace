@@ -1,0 +1,41 @@
+{
+  "count": 4,
+  "value": [
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Proposed",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Requirement": "Proposed"
+      },
+      "columnType": "incoming"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Active",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Requirement": "Active"
+      },
+      "columnType": "inProgress"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Resolved",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Requirement": "Resolved"
+      },
+      "columnType": "inProgress"
+    },
+    {
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Closed",
+      "itemLimit": 0,
+      "stateMappings": {
+        "Requirement": "Closed"
+      },
+      "columnType": "outgoing"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# A stub of the GitHub CLI for the tests of the shared scripts. It logs each call and prints a canned
+# response from fixtures/github/. It never reaches the network.
+#
+#   GH_STUB_LOG    The file that gets one line of arguments for each call.
+#   GH_STUB_STATE  A folder for the count of the polls of each pull request. The checks of poll k of
+#                  pull request n are in checks/<n>.<k>.json. After the last file, the last one stays.
+set -euo pipefail
+d="$(cd "$(dirname "$0")" && pwd)/github"
+[[ -d $d ]] || d="${GH_FIXTURES:?}"
+printf '%s\n' "$*" >> "${GH_STUB_LOG:-/dev/null}"
+fail() { echo "gh stub: $1" >&2; exit 1; }
+[[ -z ${GH_STUB_FAIL:-} ]] || fail "$GH_STUB_FAIL"
+
+case "${1:-} ${2:-}" in
+  "pr view")
+    pr=$3
+    state=${GH_STUB_STATE:?}
+    k=$(( $(cat "$state/pr-$pr" 2>/dev/null || echo 0) + 1 ))
+    echo "$k" > "$state/pr-$pr"
+    while [[ $k -gt 1 && ! -f "$d/checks/$pr.$k.json" ]]; do k=$((k - 1)); done
+    [[ -f "$d/checks/$pr.$k.json" ]] || fail "no pull request $pr"
+    cat "$d/checks/$pr.$k.json"
+    exit 0
+    ;;
+esac
+
+[[ ${1:-} == api ]] || fail "no response for: $*"
+shift
+case $1 in
+  repos/example-org/example-app/milestones*) cat "$d/milestones.json" ;;
+  "repos/example-org/example-app/issues?milestone=2&"*) cat "$d/milestone-2-issues.json" ;;
+  repos/*/issues\?milestone=*) echo '[[]]' ;;
+  graphql)
+    args="$*"
+    case $args in
+      *"items(first: 100"*)
+        if [[ $args == *"after=c1"* ]]; then cat "$d/items-2.json"; else cat "$d/items-1.json"; fi ;;
+      *"pullRequests(first: 100"*) cat "$d/prs.json" ;;
+      *"pullRequest(number: \$pr)"*) cat "$d/threads-$(sed -n 's/.*pr=\([0-9]*\).*/\1/p' <<< "$args").json" ;;
+      *"...f }"*)
+        # The issues that the query names, as aliases i<number>.
+        nums=$(grep -oE 'i[0-9]+: issue\(number: [0-9]+\)' <<< "$args" | grep -oE '[0-9]+\)$' | tr -d ')' | jq -R . | jq -s -c .)
+        jq --argjson nums "$nums" '{data: {repository: ([$nums[] as $n | {key: "i\($n)", value: (.[$n] // null)}] | from_entries)}}' "$d/issues.json" ;;
+      *) fail "no response for this query" ;;
+    esac
+    ;;
+  *) fail "no response for $1" ;;
+esac

@@ -1,0 +1,25 @@
+{
+  "backlogIteration": {
+    "id": "55555555-5555-5555-5555-555555555555",
+    "name": "Iteration",
+    "path": "",
+    "url": "u"
+  },
+  "bugsBehavior": "asRequirements",
+  "workingDays": [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday"
+  ],
+  "backlogVisibilities": {
+    "Microsoft.EpicCategory": false,
+    "Microsoft.FeatureCategory": true,
+    "Microsoft.RequirementCategory": true
+  },
+  "defaultIteration": null,
+  "defaultIterationMacro": "@currentIteration",
+  "url": "u",
+  "_links": {}
+}

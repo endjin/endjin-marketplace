@@ -1,0 +1,6 @@
+{"data":{"repositoryOwner":{"projectV2":{"id":"PVT_example7","title":"Example Board","fields":{"nodes":[
+ {"id":"PVTF_title","name":"Title","dataType":"TITLE"},
+ {"id":"PVTSSF_status","name":"Status","dataType":"SINGLE_SELECT","options":[{"id":"o1","name":"Todo"},{"id":"o2","name":"Ready"},{"id":"o3","name":"In Progress"},{"id":"o4","name":"Done"}]},
+ {"id":"PVTIF_cycle","name":"Cycle","dataType":"ITERATION","configuration":{"iterations":[{"id":"i5","title":"Cycle 5","startDate":"2026-12-01","duration":14},{"id":"i6","title":"Cycle 6","startDate":"2026-12-15","duration":14}]}},
+ {"id":"PVTF_rank","name":"Rank","dataType":"NUMBER"}
+]}}}}}

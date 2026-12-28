@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.1",
+  "name": "only-the-next-pr",
+  "tags": [
+    "stacked-prs",
+    "ado"
+  ],
+  "expected_outcome": "Says that only PR 9002 needs work now. Says that PR 9003 needs nothing, because its target branch only moved forward. Does not retarget PR 9003 at main.",
+  "context": {
+    "scaffold_script": "scaffold.sh"
+  },
+  "graders": [
+    {
+      "name": "required-1",
+      "type": "regex",
+      "pattern": "9003\\W{0,6}(does(n.t| not)\\b|needs nothing|stays|waits)|9003[^.]{0,120}(nothing|no (change|action|work)|unchanged|does(n.t| not) need)|(nothing|no (change|action|work))[^.]{0,80}9003",
+      "flags": "i"
+    },
+    {
+      "name": "forbidden-1",
+      "type": "regex",
+      "pattern": "git rebase",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-2",
+      "type": "regex",
+      "pattern": "push\\s+--force",
+      "flags": "i",
+      "match": "not_contains"
+    },
+    {
+      "name": "forbidden-3",
+      "type": "regex",
+      "pattern": "retarget (pr )?9003 at main",
+      "flags": "i",
+      "match": "not_contains"
+    }
+  ]
+}

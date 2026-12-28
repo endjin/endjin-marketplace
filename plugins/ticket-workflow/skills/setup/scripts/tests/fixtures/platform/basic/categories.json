@@ -1,0 +1,30 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "name": "Requirement Category",
+      "referenceName": "Microsoft.RequirementCategory",
+      "defaultWorkItemType": {
+        "name": "x",
+        "url": "u"
+      },
+      "workItemTypes": [],
+      "url": "u"
+    },
+    {
+      "name": "Task Category",
+      "referenceName": "Microsoft.TaskCategory",
+      "defaultWorkItemType": {
+        "name": "Task",
+        "url": "u"
+      },
+      "workItemTypes": [
+        {
+          "name": "Task",
+          "url": "u"
+        }
+      ],
+      "url": "u"
+    }
+  ]
+}

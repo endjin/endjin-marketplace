@@ -1,0 +1,277 @@
+{
+  "count": 7,
+  "value": [
+    {
+      "name": "Epic",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Epic",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20CMMI/_apis/wit/workItemTypes/Epic"
+    },
+    {
+      "name": "Feature",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Feature",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20CMMI/_apis/wit/workItemTypes/Feature"
+    },
+    {
+      "name": "Requirement",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Requirement",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20CMMI/_apis/wit/workItemTypes/Requirement"
+    },
+    {
+      "name": "Task",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Task",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20CMMI/_apis/wit/workItemTypes/Task"
+    },
+    {
+      "name": "Bug",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Bug",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "Microsoft.VSTS.TCM.ReproSteps",
+          "name": "Repro Steps",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/Microsoft.VSTS.TCM.ReproSteps"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20CMMI/_apis/wit/workItemTypes/Bug"
+    },
+    {
+      "name": "Change Request",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.ChangeRequest",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20CMMI/_apis/wit/workItemTypes/Change%20Request"
+    },
+    {
+      "name": "Risk",
+      "referenceName": "Microsoft.VSTS.WorkItemTypes.Risk",
+      "description": "",
+      "color": "009CCC",
+      "icon": {
+        "id": "icon_book",
+        "url": "https://example.invalid/icon"
+      },
+      "isDisabled": false,
+      "fields": [
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Title",
+          "name": "Title",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Title"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.State",
+          "name": "State",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.State"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Tags",
+          "name": "Tags",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Tags"
+        },
+        {
+          "alwaysRequired": false,
+          "referenceName": "System.Description",
+          "name": "Description",
+          "url": "https://dev.azure.com/example-org/_apis/wit/fields/System.Description"
+        }
+      ],
+      "url": "https://dev.azure.com/example-org/Example%20CMMI/_apis/wit/workItemTypes/Risk"
+    }
+  ]
+}

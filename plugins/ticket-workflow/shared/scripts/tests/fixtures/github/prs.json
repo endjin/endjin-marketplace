@@ -1,0 +1,514 @@
+{
+  "data": {
+    "repository": {
+      "pullRequests": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "p1"
+        },
+        "nodes": [
+          {
+            "number": 11,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "feature/101-export",
+            "baseRefName": "trunk",
+            "reviewDecision": "CHANGES_REQUESTED",
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-04T11:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-04T11:30:00Z"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "isResolved": true,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-04T11:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-04T13:00:00Z"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": true,
+                "endCursor": "t1"
+              }
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING"
+                    }
+                  }
+                }
+              ]
+            },
+            "latestOpinionatedReviews": {
+              "nodes": [
+                {
+                  "state": "CHANGES_REQUESTED"
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 12,
+            "state": "MERGED",
+            "isDraft": false,
+            "headRefName": "fix/102-total",
+            "baseRefName": "trunk",
+            "reviewDecision": "APPROVED",
+            "mergeable": "UNKNOWN",
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            },
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 13,
+            "state": "OPEN",
+            "isDraft": true,
+            "headRefName": "other/101-x",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": []
+            },
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 14,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "feature/999-elsewhere",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": []
+            },
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 16,
+            "state": "CLOSED",
+            "isDraft": true,
+            "headRefName": "feature/103-button",
+            "baseRefName": "feature/101-export",
+            "reviewDecision": "REVIEW_REQUIRED",
+            "mergeable": "CONFLICTING",
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-04T11:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-04T11:30:00Z"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE"
+                    }
+                  }
+                }
+              ]
+            },
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 17,
+            "state": "OPEN",
+            "isDraft": true,
+            "headRefName": "feature/104-release-notes",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": []
+            },
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 18,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "feature/103-solo",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "body": "Review done.",
+                  "submittedAt": "2026-12-05T10:00:00Z",
+                  "viewerDidAuthor": true
+                },
+                {
+                  "body": "",
+                  "submittedAt": "2026-12-05T12:00:00Z",
+                  "viewerDidAuthor": true
+                }
+              ]
+            },
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-05T10:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-05T10:00:00Z"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-05T10:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-05T12:00:00Z"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "PENDING",
+                        "pullRequestReview": {
+                          "submittedAt": null
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-05T14:00:00Z"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 19,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "feature/103-later",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "body": "Review done.",
+                  "submittedAt": "2026-12-05T10:00:00Z",
+                  "viewerDidAuthor": true
+                },
+                {
+                  "body": "",
+                  "submittedAt": "2026-12-05T12:00:00Z",
+                  "viewerDidAuthor": true
+                },
+                {
+                  "body": "Looks fine to me.",
+                  "submittedAt": "2026-12-05T13:00:00Z",
+                  "viewerDidAuthor": false
+                }
+              ]
+            },
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-05T10:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-05T10:00:00Z"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-05T12:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-05T12:00:00Z"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 20,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "fix/102-no-rule",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "latestOpinionatedReviews": {
+              "nodes": [
+                {
+                  "state": "APPROVED"
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 21,
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "fix/102-other",
+            "baseRefName": "trunk",
+            "reviewDecision": null,
+            "mergeable": "MERGEABLE",
+            "latestOpinionatedReviews": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "body": "Looks fine to me.",
+                  "submittedAt": "2026-12-05T13:00:00Z",
+                  "viewerDidAuthor": false
+                }
+              ]
+            },
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false,
+                  "opened": {
+                    "nodes": [
+                      {
+                        "state": "SUBMITTED",
+                        "pullRequestReview": {
+                          "submittedAt": "2026-12-05T13:00:00Z"
+                        }
+                      }
+                    ]
+                  },
+                  "newest": {
+                    "nodes": [
+                      {
+                        "updatedAt": "2026-12-05T13:00:00Z"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "commits": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}
