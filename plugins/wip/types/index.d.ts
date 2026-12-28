@@ -76,6 +76,19 @@ export type WipChange = {
   folds?: string[]
   notes?: WipNote[]
   createdAt?: number
+  /**
+   * On a record a session leaves on an item as it ends: it applies only while
+   * that session holds the item, so it never ends a claim made since.
+   */
+  isRelease?: boolean
+}
+
+/** How many of a project's items are open, and of them in progress, new and to decide. */
+export type WipCounts = {
+  open: number
+  working: number
+  recent: number
+  decisions: number
 }
 
 export type WipView = {
@@ -83,6 +96,11 @@ export type WipView = {
   selected: string | null
   scope: 'project' | 'all'
   showClosed: boolean
+  /**
+   * The most closed items the list draws, raised by **Show more**. Absent until
+   * then, and in a view an earlier version of the plugin wrote.
+   */
+  closedMost?: number
   /** The categories whose section the list shows folded to its heading. */
   collapsed: WipCategory[]
 }
@@ -90,7 +108,13 @@ export type WipView = {
 declare module 'claude-code' {
   interface PluginState {
     wip: {
-      items: WipItem[]
+      /**
+       * Goes up each time the items change. The items themselves stay in the
+       * module, which draws them: a drawing reads this to be drawn again.
+       */
+      rev: number
+      /** This project's open items, counted for the band and the status line. */
+      counts: WipCounts
       view: WipView
       project: string
       /**

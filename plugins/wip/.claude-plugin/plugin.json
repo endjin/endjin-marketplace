@@ -1,6 +1,7 @@
 {
   "name": "wip",
   "displayName": "WIP",
+  "version": "1.0.0",
   "description": "A Claude Code work-in-progress (WIP) pane that tracks the defects, issues, tasks and decisions your sessions turn up, grouped by category and priority, with a detail view to decide or direct the work.",
   "author": {
     "name": "endjin",

@@ -121,7 +121,7 @@ Add the marketplace (once), then install plugins from it:
 /reload-plugins
 ```
 
-To get the latest plugin changes later (versions track git commits, so every push to `main` is a new version):
+To get the latest plugin changes later (every push to `main` is a new version, except for `wip`, which has a [version number](#versioning)):
 
 ```shell
 # Update this marketplace and its installed plugins, then reload
@@ -204,7 +204,9 @@ Portability caveats for future plugins:
 
 ## Versioning
 
-Plugin `version` is omitted deliberately: without it, every git commit counts as a new version and users pick up changes on `/plugin marketplace update`. If you add a `version` to a plugin, users only receive updates when you bump it.
+Plugin `version` is omitted deliberately, except for `wip`: without it, every git commit counts as a new version and users pick up changes on `/plugin marketplace update`. If you add a `version` to a plugin, users only receive updates when you bump it.
+
+`wip` has a `version`. Every change to it that users should receive must raise `version` in `plugins/wip/.claude-plugin/plugin.json` and add an entry to `plugins/wip/CHANGELOG.md`.
 
 ## Gotchas
 

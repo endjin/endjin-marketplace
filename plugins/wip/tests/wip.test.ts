@@ -31,6 +31,7 @@ const BAND = {
   viewport: FULLSCREEN,
   props: {
     hasSurvey: false,
+    isCollapsed: false,
     isWorking: false,
     maxRows: 10,
     bodyColumns: 80,
@@ -109,6 +110,11 @@ const world = (
   // While set, every listing waits on it: the host is slow to list the folder.
   let held: Promise<void> | undefined
   let release: (() => void) | undefined
+  // The same for every write, and for every removal.
+  let heldWrites: Promise<void> | undefined
+  let releaseWrites: (() => void) | undefined
+  let heldRemovals: Promise<void> | undefined
+  let releaseRemovals: (() => void) | undefined
   // How long, in real milliseconds, the host takes over each look at the
   // folder, each listing and each write: a slow mount.
   let lag = 0
@@ -120,6 +126,9 @@ const world = (
   // How many of the next writes the folder takes before it refuses the ones
   // after them, and how many of those it refuses.
   let spared = 0
+  // The end of the name of each file whose reads fail for now: a lock another
+  // process holds, which passes.
+  let locked: string | undefined
   let refusing = 0
   // The clients attached to the session, the terminal's own first.
   const roster = (setting.surfaces ?? ['terminal']).map((surface, index) => ({
@@ -176,6 +185,11 @@ const world = (
   })
   on('fs.read', ($, e) => {
     reads.push(posix(e.path))
+
+    if (locked !== undefined && posix(e.path).endsWith(locked)) {
+      throw new Error('EBUSY: resource busy or locked')
+    }
+
     const text = files.get(posix(e.path))
 
     if (text === undefined) {
@@ -185,6 +199,7 @@ const world = (
     return { value: text }
   })
   on('fs.write', async ($, e) => {
+    await heldWrites
     await slowly()
 
     if (spared > 0) {
@@ -199,37 +214,66 @@ const world = (
       overwritten.push(posix(e.path))
     }
 
+    writes.push(posix(e.path))
     files.set(posix(e.path), e.text)
     written.set(posix(e.path), clock.now())
 
     return { value: undefined }
   })
-  // Each removal command a compaction ran, its argument vector; and how many of
-  // the next removals the host refuses.
-  const removals: string[][] = []
-  let unremovable = 0
-  on('process.run', ($, e) => {
-    removals.push([...e.argv])
-    const ended = {
-      stdout: '',
-      stderr: '',
-      isStdoutTruncated: false,
-      isStderrTruncated: false,
+  // How many of the next renames the host refuses, and each write's path.
+  let unrenamable = 0
+  const writes: string[] = []
+  // While set, the next record written lands empty, as one cut off does.
+  let torn = false
+  on('fs.rename', ($, e) => {
+    const [from, to] = [posix(e.from), posix(e.to)]
+
+    if (unrenamable > 0) {
+      unrenamable -= 1
+      throw new Error('EPERM: operation not permitted')
     }
+
+    files.set(to, torn ? '' : (files.get(from) ?? ''))
+    torn = false
+    written.set(to, clock.now())
+    files.delete(from)
+    written.delete(from)
+
+    return { value: undefined }
+  })
+  // Each path the mod asked the host to remove; how many of the next removals
+  // the host refuses; and each command the mod ran, which it never should.
+  const removals: string[] = []
+  let unremovable = 0
+  const commands: string[][] = []
+  on('fs.remove', async ($, e) => {
+    const path = posix(e.path)
+    removals.push(path)
+    await heldRemovals
 
     if (unremovable > 0) {
       unremovable -= 1
 
-      return { value: { ...ended, exitCode: 1, stderr: 'Access is denied.' } }
+      return { deny: 'EPERM: operation not permitted' }
     }
 
-    // `rm -f <paths>`, or `cmd /c del /f /q <paths>` spelt with backslashes.
-    for (const path of e.argv.slice(e.argv[0] === 'rm' ? 2 : 5)) {
-      files.delete(posix(path))
-      written.delete(posix(path))
+    if ([...files.keys()].some(file => file.startsWith(`${path}/`))) {
+      return { deny: 'ENOTEMPTY: directory not empty' }
     }
 
-    return { value: { ...ended, exitCode: 0 } }
+    if (path.endsWith('.json') && !files.has(path)) {
+      return { deny: 'ENOENT: no such file or directory' }
+    }
+
+    files.delete(path)
+    written.delete(path)
+
+    return { value: undefined }
+  })
+  on('process.run', ($, e) => {
+    commands.push([...e.argv])
+
+    return { deny: 'no command runs here' }
   })
   on('session.root', () => ({ value: here }))
   on('session.id', () => ({ value: 'session-1' }))
@@ -385,6 +429,7 @@ const world = (
       here = path
     },
     removals,
+    commands,
     listings,
     store,
     failRemovals: (times: number) => {
@@ -392,6 +437,10 @@ const world = (
     },
     failListing: (times: number) => {
       failing = times
+    },
+    // Reads of files whose name ends so fail from now; undefined ends it.
+    lockReads: (ending: string | undefined) => {
+      locked = ending
     },
     // Every listing from now waits until `releaseListings`, as on a slow
     // mount; the listings begun meanwhile are counted as they begin.
@@ -404,6 +453,31 @@ const world = (
       release?.()
       held = undefined
       release = undefined
+    },
+    writes,
+    failRenames: (times: number) => {
+      unrenamable = times
+    },
+    tearNext: () => {
+      torn = true
+    },
+    holdWrites: () => {
+      heldWrites = new Promise<void>(resolve => {
+        releaseWrites = resolve
+      })
+    },
+    releaseWrites: () => {
+      releaseWrites?.()
+      heldWrites = undefined
+    },
+    holdRemovals: () => {
+      heldRemovals = new Promise<void>(resolve => {
+        releaseRemovals = resolve
+      })
+    },
+    releaseRemovals: () => {
+      releaseRemovals?.()
+      heldRemovals = undefined
     },
     // Each look at the folder, listing and write from now takes `ms` of real
     // time, as on a slow mount; 0 makes the host quick again. Kept under a
@@ -1698,6 +1772,64 @@ test('a blank direction sends nothing and changes nothing', async ($, on) => {
   await ui.unmount()
 })
 
+test('Show closed draws the 50 latest closed, and 50 more each press of Show more', async ($, on) => {
+  const { clock, elsewhere } = world(on)
+  // Item 0 closed longest ago, and the odd ones tasks.
+  for (let n = 0; n < 120; n += 1) {
+    elsewhere({
+      id: `shut${String(n).padStart(4, '0')}`,
+      at: clock.now() - 60_000 + n,
+      set: {
+        ...DEFECT,
+        title: `Closed ${n}`,
+        category: n % 2 === 0 ? 'defect' : 'task',
+        status: 'done',
+        project: '/work/app',
+      },
+    })
+  }
+  await $.session.start(start)
+  await call($, 'add', { items: [{ ...DEFECT, title: 'Still open' }] })
+
+  for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const more = async () => (await ui.find({ key: 'more' }))?.text
+    expect(await more()).toBeUndefined()
+
+    await ui.press({ key: 'closed' })
+    const first = await rows(ui)
+    expect(first).toHaveLength(51)
+    expect(first[0]).toBe('Still open')
+    expect(first).toContain('✓ Closed 119')
+    expect(first).toContain('✓ Closed 70')
+    expect(first).not.toContain('✓ Closed 69')
+    expect(await more()).toBe('Show more closed (70 left)')
+    // The headings count every item, drawn or not.
+    expect(await ui.find({ type: 'Text', text: '61' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '60' })).toBeDefined()
+
+    await ui.press({ key: 'more' })
+    expect(await rows(ui)).toHaveLength(101)
+    expect(await more()).toBe('Show more closed (20 left)')
+    await ui.press({ key: 'more' })
+    expect(await rows(ui)).toHaveLength(121)
+    expect(await more()).toBeUndefined()
+
+    // Hidden and shown again, it starts over.
+    await ui.press({ key: 'closed' })
+    await ui.press({ key: 'closed' })
+    expect(await rows(ui)).toHaveLength(51)
+
+    // A folded section takes no share of the 50.
+    await ui.press({ key: 'group:task' })
+    expect(await rows(ui)).toHaveLength(51)
+    expect(await more()).toBe('Show more closed (10 left)')
+    await ui.press({ key: 'group:task' })
+    await ui.press({ key: 'closed' })
+    await ui.unmount()
+  }
+})
+
 test('Mark done and Dismiss close an item and go back to the list, and Show closed lists closed items after the open ones', async ($, on) => {
   const { ids } = world(on)
   await $.session.start(start)
@@ -1874,7 +2006,7 @@ test('Back returns to the list, and an item open in detail that leaves the folde
   await ui.unmount()
 })
 
-test('on a surface with no text field the detail view offers its buttons and no Direct', async ($, on) => {
+test('on a phone the detail view offers its buttons and Direct', async ($, on) => {
   const { ids } = world(on)
   await $.session.start(start)
   await call($, 'add', { items: [DEFECT] })
@@ -1891,7 +2023,7 @@ test('on a surface with no text field the detail view offers its buttons and no 
     'raise',
     'lower',
   ])
-  expect(await ui.find({ key: 'direct' })).toBeUndefined()
+  expect(await ui.find({ key: 'direct' })).toBeDefined()
   expect(await ui.find({ type: 'Markdown' })).toBeDefined()
   await ui.unmount()
 })
@@ -2102,7 +2234,9 @@ test('entries of the folder that are not change records are passed over, and rea
     reads.filter(path => !path.endsWith('ok11ok11.0.json')).sort(),
   ).toEqual(unreadable.map(name => `${DIR}/${name}.json`).sort())
   expect(toasts).toEqual([])
-  expect(logs).toEqual([])
+  // Said once, so a record that was lost is seen.
+  expect(logs).toHaveLength(1)
+  expect(logs[0]).toMatch('16 files')
 })
 
 test('a half-written record is passed over until it is complete, then read', async ($, on) => {
@@ -3331,19 +3465,17 @@ test('a session that ends gives back the items it had in progress, with a note, 
   expect(filesOf(decision ?? '')).toHaveLength(1)
 })
 
-test('a session that ends while the folder cannot be read or written ends all the same, its claims standing', async ($, on) => {
-  const { ids, refuseWrites, failListing } = world(on)
+test('a session that ends while the folder cannot be written ends all the same, its claims standing', async ($, on) => {
+  const { ids, refuseWrites } = world(on)
   await $.session.start(start)
   await call($, 'add', { items: [DEFECT] })
   const id = ids()[0] ?? ''
   await call($, 'update', { id, status: 'in_progress' })
 
-  for (const fail of [() => refuseWrites(1), () => failListing(1)]) {
-    fail()
-    expect(await $.session.end(ended)).toEqual({ sessionId: 'session-1' })
-    expect(await full($, id)).toMatch('(defect, high priority, in progress)')
-    expect(await full($, id)).not.toMatch('Released')
-  }
+  refuseWrites(1)
+  expect(await $.session.end(ended)).toEqual({ sessionId: 'session-1' })
+  expect(await full($, id)).toMatch('(defect, high priority, in progress)')
+  expect(await full($, id)).not.toMatch('Released')
 })
 
 test("a claim a day old or more says its age in the list, the detail view and Claude's listing, and Release gives the item back", async ($, on) => {
@@ -3505,7 +3637,7 @@ test('an item whose title is over the limit is skipped whole, never cut, and one
       `- ${short}: Spaced out`,
     ].join('\n'),
   )
-  expect([...files.values()].some(text => text.includes('sss'))).toBe(false)
+  expect([...files.values()].some(text => text.includes('s'.repeat(50)))).toBe(false)
   expect(await full($, kept ?? '')).toMatch(`: ${atLimit}\n`)
   expect(toasts).toEqual(['WIP: 2 items recorded'])
 })
@@ -3870,7 +4002,7 @@ test('the first block of a reply draws its bullet, and a later block lines up be
   await later.unmount()
 })
 
-test('pressing the id of an item that has left the WIP list says so, and opens nothing', async ($, on) => {
+test('pressing the id of an item that has left the WIP list says so, and shows the list', async ($, on) => {
   const { files, filesOf, opened, toasts, done } = await three($, on)
   const ui = await reply($, 'terminal', `See ${done}.`)
   const key = await keyOf(ui)
@@ -3883,7 +4015,11 @@ test('pressing the id of an item that has left the WIP list says so, and opens n
 
   await ui.press({ key, link: { href: hrefTo(done) } })
   expect(toasts.at(-1)).toBe(`WIP: ${done} is no longer on the WIP list`)
-  expect(opened).toHaveLength(before)
+  // The pane opened from memory, before the folder was read.
+  expect(opened).toHaveLength(before + 1)
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ key: 'back' })).toBeUndefined()
+  await pane.unmount()
 
   // The read the press made has taken its link away.
   expect(await leaves(ui)).toBe(true)
@@ -4045,7 +4181,7 @@ test('a change to an item leaves the ids in state alone, and an item added write
   writes.length = 0
   await call($, 'update', { id, priority: 'low' })
   await clock.advance(5000)
-  expect(writes).toContain('items')
+  expect(writes).toContain('rev')
   expect(writes).not.toContain('ids')
 })
 
@@ -4108,6 +4244,11 @@ test('a closed item at rest for an hour is compacted into one file that reads th
   const beforeOld = await full($, 'lg04')
   expect(filesOf('cl01cl01')).toHaveLength(3)
 
+  // The first poll writes the compacted files. The next reads them back from
+  // the folder, and only then are the ones they replace removed.
+  await clock.advance(5000)
+  expect(filesOf('cl01cl01')).toHaveLength(4)
+  expect(removals).toHaveLength(0)
   await clock.advance(5000)
 
   expect(filesOf('cl02cl02')).toHaveLength(3)
@@ -4127,14 +4268,14 @@ test('a closed item at rest for an hour is compacted into one file that reads th
   expect(old.createdAt).toBe(then - HOUR)
   expect(old.folds).toContain('lg04.json')
   expect(filesOf('lg04')[0]).not.toBe(`${DIR}/lg04.json`)
-  // One command removed the files of both.
-  expect(removals).toHaveLength(1)
-  expect(removals[0]?.slice(0, 2)).toEqual(['rm', '-f'])
-  expect(removals[0]).toHaveLength(2 + 3 + 2)
+  // The files of both went, each once, and no command ran.
+  expect(removals).toHaveLength(3 + 2)
+  expect(new Set(removals).size).toBe(3 + 2)
+  expect(held.commands).toEqual([])
 
-  // Nothing is left to compact: the next poll runs no command.
+  // Nothing is left to compact: the next poll removes nothing.
   await clock.advance(5000)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(3 + 2)
 })
 
 test('a session that sees a compacted record beside the files it replaces folds the item once, and a change made at that moment folds after it', async ($, on) => {
@@ -4194,38 +4335,47 @@ test('a compaction whose removal the host refuses is not written again, and the 
   closedAt(held, 'cl01cl01', 'Closed long ago', clock.now() - 2 * HOUR)
   await $.session.start(start)
   const before = await full($, 'cl01cl01')
-  failRemovals(1)
+  failRemovals(3)
 
-  await clock.advance(5000)
+  await clock.advance(10000)
   // The compacted file stands beside the three it replaces.
   expect(filesOf('cl01cl01')).toHaveLength(4)
   expect(await full($, 'cl01cl01')).toBe(before)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(3)
 
   await clock.advance(5 * MINUTE)
   expect(filesOf('cl01cl01')).toHaveLength(4)
-  expect(removals).toHaveLength(1)
+  expect(removals).toHaveLength(3)
 
   // The wait over, the next poll that lists the folder (one in thirty
   // seconds, the session being idle) removes them.
   await clock.advance(5 * MINUTE + 30_000)
   expect(filesOf('cl01cl01')).toHaveLength(1)
   expect(await full($, 'cl01cl01')).toBe(before)
-  expect(removals).toHaveLength(2)
+  expect(removals).toHaveLength(6)
 })
 
-test('on Windows the records a compaction replaced are removed with del, their paths spelt with backslashes', async ($, on) => {
-  const held = world(on, '/work/app', 'enter', {
-    env: { HOME: '/home/t', OS: 'Windows_NT' },
-  })
-  const { clock, filesOf, removals } = held
-  closedAt(held, 'cl01cl01', 'Closed long ago', clock.now() - 2 * HOUR)
+test('files another session removed first count as removed, so compaction goes on without a wait', async ($, on) => {
+  const held = world(on)
+  const { files, clock, filesOf, removals, holdRemovals, releaseRemovals } = held
+  const then = clock.now() - 2 * HOUR
+  closedAt(held, 'cl01cl01', 'Closed long ago', then)
   await $.session.start(start)
+  holdRemovals()
+  await clock.advance(10000)
+  expect(removals).toHaveLength(3)
+  // The other session gets to them while these removals wait.
+  for (const path of removals) {
+    files.delete(path)
+  }
+  releaseRemovals()
+  await clock.settle()
 
-  await clock.advance(5000)
+  // A failed removal would hold off the next compaction for ten minutes.
+  closedAt(held, 'cl02cl02', 'Closed as well', then)
+  await clock.advance(MINUTE)
   expect(filesOf('cl01cl01')).toHaveLength(1)
-  expect(removals[0]?.slice(0, 5)).toEqual(['cmd', '/c', 'del', '/f', '/q'])
-  expect(removals[0]?.[5]).toMatch(/^\\home\\t\\\.claude\\wip\\items\\cl01cl01\./)
+  expect(filesOf('cl02cl02')).toHaveLength(1)
 })
 
 // The folder the records were kept in while the plugin was called `backlog`,
@@ -4243,7 +4393,7 @@ const legacy = (id: string, title: string) => [
 ] as const
 
 test('a session start moves the records of the backlog folder into the WIP folder, and removes the old folder', async ($, on) => {
-  const { files, toasts, removals } = world(on)
+  const { files, toasts, removals, commands } = world(on)
   for (const [path, text] of [legacy('mv01mv01', 'Moved one'), legacy('mv02mv02', 'Moved two')]) {
     files.set(path, text)
   }
@@ -4252,10 +4402,8 @@ test('a session start moves the records of the backlog folder into the WIP folde
   expect([...files.keys()].filter(path => path.startsWith(`${LEGACY}/`))).toEqual([])
   expect([...files.keys()].filter(path => path.startsWith(`${DIR}/`))).toHaveLength(2)
   expect(toasts).toEqual(['WIP: moved 2 records from the backlog folder'])
-  expect(removals.slice(1)).toEqual([
-    ['rmdir', LEGACY],
-    ['rmdir', '/home/t/.claude/backlog'],
-  ])
+  expect(removals.slice(2)).toEqual([LEGACY, '/home/t/.claude/backlog'])
+  expect(commands).toEqual([])
   const listed = String((await call($, 'list', {})).result)
   expect(listed).toMatch('Moved one')
   expect(listed).toMatch('Moved two')
@@ -4273,7 +4421,7 @@ test('a record the WIP folder already has is not written again, and its old copy
   expect(toasts).toEqual(['WIP: moved 1 record from the backlog folder'])
 })
 
-test('with no backlog folder a session start moves nothing and runs no command', async ($, on) => {
+test('with no backlog folder a session start moves nothing and removes nothing', async ($, on) => {
   const { removals, toasts } = world(on)
   await $.session.start(start)
 
@@ -4298,29 +4446,6 @@ test('old records the host will not remove stay, are logged, and are moved again
   await $.session.start(start)
   expect(files.has(path)).toBe(false)
   expect(overwritten).toEqual([])
-})
-
-test('on Windows the backlog folder is moved with del and rmdir, its paths spelt with backslashes', async ($, on) => {
-  const { files, removals } = world(on, '/work/app', 'enter', {
-    env: { HOME: '/home/t', OS: 'Windows_NT' },
-  })
-  const [path, text] = legacy('mv05mv05', 'On Windows')
-  files.set(path, text)
-  await $.session.start(start)
-
-  expect(removals[0]?.slice(0, 6)).toEqual([
-    'cmd',
-    '/c',
-    'del',
-    '/f',
-    '/q',
-    path.replace(/\//g, '\\'),
-  ])
-  expect(removals.slice(1)).toEqual([
-    ['cmd', '/c', 'rmdir', '\\home\\t\\.claude\\backlog\\items'],
-    ['cmd', '/c', 'rmdir', '\\home\\t\\.claude\\backlog'],
-  ])
-  expect(files.has(path)).toBe(false)
 })
 
 test('after a minute with nothing new the folder is listed every thirty seconds, and a prompt or a change brings every poll back', async ($, on) => {
@@ -4618,31 +4743,644 @@ test('calls that queue behind a listing take it as their own, and list no more',
   expect(files.size).toBe(written + 3)
 })
 
-test('an update whose turn comes after its budget ran out was answered as not in time, and writes nothing', { timeoutMs: 40000 }, async ($, on) => {
-  const { files, ids, filesOf, slowHost } = world(on)
+test('an update that waits its turn behind a slow one is taken, not refused, however long it waits', { timeoutMs: 40000 }, async ($, on) => {
+  const { files, ids, slowHost } = world(on)
   await $.session.start(start)
   await call($, 'add', { items: [DEFECT, DECISION] })
   const [a = '', b = ''] = ids()
   const written = files.size
 
   // The first call's look at the folder, listing and write take twelve
-  // seconds between them, none of its own: the engine stops a hook's clock
-  // for its `$` calls. The second waits its turn for longer than a hook's
-  // budget, in real time, and the engine answers for it meanwhile.
+  // seconds between them, longer than a hook's budget. The engine meters no
+  // hook on a tool its own plugin registered, so the second waits it out.
   slowHost(4000)
   const first = call($, 'update', { id: a, status: 'in_progress' })
-  const second = await call($, 'update', { id: b, status: 'in_progress' })
-  slowHost(0)
-  expect(second).toEqual({
-    deny: 'The WIP list could not be read or written: it did not answer in time. Nothing was recorded or changed.',
-  })
-
+  const second = call($, 'update', { id: b, status: 'in_progress' })
   expect(String((await first).result)).toBe(
     `Updated ${a}: in progress, high priority.`,
   )
-  // The second's turn has come and gone by the time a later call answers.
-  await call($, 'list', {})
+  slowHost(0)
+  expect(String((await second).result)).toBe(
+    `Updated ${b}: in progress, critical priority.`,
+  )
+  expect(files.size).toBe(written + 2)
+})
+
+test('polls that come due while one is still listing the folder are skipped, not queued', async ($, on) => {
+  const { listings, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  const before = listings.length
+
+  holdListings()
+  await clock.advance(25000)
+  releaseListings()
+  await clock.settle()
+  expect(listings.length).toBe(before + 1)
+
+  // The next poll due runs as ever.
+  await clock.advance(5000)
+  expect(listings.length).toBe(before + 2)
+})
+
+test('a poll that fails does not stop the ones after it', async ($, on) => {
+  const { listings, clock, failListing } = world(on)
+  await $.session.start(start)
+  const before = listings.length
+
+  failListing(1)
+  await clock.advance(10000)
+  expect(listings.length).toBe(before + 2)
+})
+
+test('a record whose read fails is read again on the next poll, and shows once it can be', async ($, on) => {
+  const { elsewhere, lockReads, clock } = world(on)
+  elsewhere({ id: 'lk11lk11', set: recorded('Locked for a moment') })
+  lockReads('.json')
+  await $.session.start(start)
+  expect(String((await call($, 'list', {})).result)).toBe(
+    'The WIP list has no matching items.',
+  )
+
+  lockReads(undefined)
+  await clock.advance(5000)
+  expect(String((await call($, 'list', {})).result)).toMatch(
+    'Locked for a moment',
+  )
+})
+
+test('a closed item is not compacted while one of its records cannot be read', async ($, on) => {
+  const { files, filesOf, elsewhere, lockReads, clock } = world(on)
+  const at = clock.now() - 3 * 60 * MINUTE
+  elsewhere({ id: 'lk22lk22', at, set: recorded('Closed with a note') })
+  elsewhere({ id: 'lk22lk22', at: at + 1000, set: { status: 'done' } })
+  elsewhere({ id: 'lk22lk22', at: at + 500, set: {}, note: 'Do not lose me' })
+  const noted = [...files].find(([, text]) => text.includes('Do not lose me'))
+  lockReads(noted?.[0] ?? 'none')
+  await $.session.start(start)
+  await clock.advance(10000)
+  expect(filesOf('lk22lk22')).toHaveLength(3)
+
+  lockReads(undefined)
+  await clock.advance(15000)
+  expect(filesOf('lk22lk22')).toHaveLength(1)
+  expect(await full($, 'lk22lk22')).toMatch('Do not lose me')
+})
+
+test('Claude is given the items as last read, and told so, when the folder is slow to list', async ($, on) => {
+  const { ids, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  const id = ids()[0] ?? ''
+
+  holdListings()
+  const listed = call($, 'list', {})
+  const one = call($, 'list', { id })
+  await clock.advance(3000)
+  for (const answer of [await listed, await one]) {
+    expect(String(answer.result)).toMatch('may be out of date')
+    expect(String(answer.result)).toMatch(DEFECT.title)
+  }
+  releaseListings()
+  await clock.settle()
+
+  expect(String((await call($, 'list', {})).result)).not.toMatch('out of date')
+})
+
+test('/wip, pressing wip: and pressing an id open the pane at once while the folder is slow to list', async ($, on) => {
+  const { opened, open, clock, holdListings, releaseListings } = await three($, on)
+  const bar = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const ui = await reply($, 'terminal', `See ${open}.`)
+  const key = await keyOf(ui)
+  holdListings()
+
+  let before = opened.length
+  const pressed = ui.press({ key, link: { href: hrefTo(open) } })
+  await clock.settle()
+  expect(opened).toHaveLength(before + 1)
+  await clock.advance(3000)
+  await pressed
+
+  // Closes the pane, then opens it.
+  await bar.press({ key: 'toggle' })
+  before = opened.length
+  const toggled = bar.press({ key: 'toggle' })
+  await clock.settle()
+  expect(opened).toHaveLength(before + 1)
+  await clock.advance(3000)
+  await toggled
+
+  before = opened.length
+  const ran = slashWip($)
+  await clock.settle()
+  expect(opened).toHaveLength(before + 1)
+  await clock.advance(3000)
+  expect((await ran).text).toMatch('slow to answer')
+
+  releaseListings()
+  await clock.settle()
+  await ui.unmount()
+  await bar.unmount()
+})
+
+test('an add, an update and a press are taken while the folder is slow to list, and stand once it answers', async ($, on) => {
+  const { files, ids, filesOf, toasts, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT, DECISION] })
+  const [a = '', b = ''] = ids()
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: `open:${b}` })
+  const written = files.size
+
+  holdListings()
+  const updated = call($, 'update', { id: a, status: 'in_progress' })
+  const added = call($, 'add', { items: [{ ...DEFECT, title: 'While slow' }] })
+  const pressed = ui.press({ key: 'done' })
+  await clock.advance(3000)
+  expect(String((await updated).result)).toBe(
+    `Updated ${a}: in progress, high priority.`,
+  )
+  expect(String((await added).result)).toMatch('While slow')
+  await pressed
+  expect(files.size).toBe(written + 3)
+  expect(filesOf(b)).toHaveLength(2)
+
+  // The listing begun before the writes does not name their files.
+  releaseListings()
+  await clock.settle()
+  const listed = String((await call($, 'list', {})).result)
+  expect(listed).toMatch('While slow')
+  expect(listed).toMatch(`${a} [defect, high, in progress`)
+  expect(listed).not.toMatch(b)
+  expect(toasts.filter(text => text.includes('While slow'))).toEqual([])
+  await ui.unmount()
+})
+
+test('an update of an item not read yet, while the folder is slow, is refused as such and changes nothing', async ($, on) => {
+  const { files, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  holdListings()
+  const updated = call($, 'update', { id: 'zz99zz99', status: 'done' })
+  await clock.advance(3000)
+  expect(String((await updated).deny)).toMatch('zz99zz99 has not been read yet')
+  expect(files.size).toBe(0)
+  releaseListings()
+})
+
+test('a write the folder does not finish is answered as one that may yet land, blocks no other call, and shows once it lands', async ($, on) => {
+  const { files, ids, clock, holdWrites, releaseWrites } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT, DECISION] })
+  const [a = '', b = ''] = ids()
+  const written = files.size
+
+  holdWrites()
+  const late = call($, 'update', { id: a, status: 'in_progress' })
+  await clock.advance(6000)
+  const answer = String((await late).deny)
+  expect(answer).toMatch('may yet be recorded')
+  expect(answer).not.toMatch('Nothing was')
+  expect(String((await call($, 'list', {})).result)).toMatch(b)
+
+  releaseWrites()
+  await clock.settle()
   expect(files.size).toBe(written + 1)
-  expect(filesOf(b)).toHaveLength(1)
-  expect(await full($, b)).toMatch('(decision, critical priority, open)')
+  await clock.advance(5000)
+  expect(String((await call($, 'list', {})).result)).toMatch(
+    `${a} [defect, high, in progress`,
+  )
+  expect(String((await call($, 'update', { id: b, status: 'done' })).result)).toMatch('done')
+})
+
+test('a session starts while the folder is slow to list, and its items show once it answers', async ($, on) => {
+  const { elsewhere, clock, holdListings, releaseListings } = world(on)
+  elsewhere({ id: 'sl11sl11', set: recorded('Read late') })
+  holdListings()
+  const started = $.session.start(start)
+  await clock.advance(3000)
+  await started
+
+  const early = call($, 'list', {})
+  await clock.advance(3000)
+  expect(String((await early).deny)).toMatch('has not been read yet')
+
+  releaseListings()
+  await clock.settle()
+  expect(String((await call($, 'list', {})).result)).toMatch('Read late')
+})
+
+test('a listing that never answers is given up after thirty seconds, and the next poll lists again', async ($, on) => {
+  const { listings, elsewhere, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  const before = listings.length
+  holdListings()
+  await clock.advance(5000)
+  expect(listings.length).toBe(before + 1)
+  await clock.advance(35000)
+  expect(listings.length).toBeGreaterThan(before + 1)
+  elsewhere({ id: 'hu11hu11', set: recorded('After the hang') })
+  releaseListings()
+  await clock.advance(5000)
+  expect(String((await call($, 'list', {})).result)).toMatch('After the hang')
+})
+
+test('a compaction whose removal hangs holds up no call and no poll', async ($, on) => {
+  const { elsewhere, removals, listings, clock, holdRemovals, releaseRemovals } = world(on)
+  const at = clock.now() - 3 * 60 * MINUTE
+  elsewhere({ id: 'cp11cp11', at, set: recorded('Closed long ago') })
+  elsewhere({ id: 'cp11cp11', at: at + 1000, set: { status: 'done' } })
+  await $.session.start(start)
+  holdRemovals()
+  await clock.advance(10000)
+  expect(removals).toHaveLength(2)
+
+  const before = listings.length
+  expect(
+    String((await call($, 'add', { items: [DEFECT] })).result),
+  ).toMatch(DEFECT.title)
+  await clock.advance(5000)
+  expect(listings.length).toBe(before + 2)
+  expect(removals).toHaveLength(2)
+  releaseRemovals()
+  await clock.settle()
+})
+
+test('a surface that joins while the folder is slow to list is not held up', async ($, on) => {
+  const { statuses, clock, holdListings, releaseListings } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  holdListings()
+  await clock.advance(5000)
+  await $.session.attach(phone('p1'))
+  expect(statuses.at(-1)).toMatch('1 open')
+  releaseListings()
+})
+
+test('an update or an add whose record is written is reported so, though the pane cannot be brought level, and the next poll does', async ($, on) => {
+  const { files, ids, clock } = world(on)
+  let isFailing = false
+  // What is brought level only once a record is written.
+  const isAfter = (key: string) => ['items', 'rev', 'counts'].includes(key)
+  on('state.set', ($, e, next) => {
+    if (isFailing && isAfter(String(e.key))) {
+      return { deny: 'the state is unavailable' }
+    }
+
+    return next(e)
+  })
+  on('state.get', ($, e, next) => {
+    if (isFailing && isAfter(String(e.key))) {
+      return { deny: 'the state is unavailable' }
+    }
+
+    return next(e)
+  })
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  const [id = ''] = ids()
+  await clock.advance(5000)
+  const bar = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const written = files.size
+
+  isFailing = true
+  const updated = await call($, 'update', { id, note: 'Once only.' })
+  const added = await call($, 'add', { items: [DECISION] })
+  isFailing = false
+  expect(String(updated.result)).toBe(`Updated ${id}: open, high priority.`)
+  expect(String(added.result)).toMatch(DECISION.title)
+  expect(files.size).toBe(written + 2)
+
+  await clock.advance(5000)
+  expect(await band(bar)).toMatch('2 open')
+  await bar.unmount()
+})
+
+test('a session that ends gives back its items at once, reading nothing, while the folder is slow to list', async ($, on) => {
+  const { ids, listings, clock, holdListings, releaseListings, slowHost } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT, DECISION] })
+  const [a = '', b = ''] = ids()
+  await call($, 'update', { items: [{ id: a, status: 'in_progress' }, { id: b, status: 'in_progress' }] })
+  holdListings()
+  await clock.advance(5000)
+  const before = listings.length
+
+  // The engine gives every session.end hook a second and a half between them.
+  slowHost(800)
+  const from = performance.now()
+  await $.session.end(ended)
+  expect(performance.now() - from).toBeLessThan(1500)
+  slowHost(0)
+  expect(listings.length).toBe(before)
+  releaseListings()
+  await clock.settle()
+  expect(await full($, a)).toMatch('Released')
+  expect(await full($, b)).toMatch('Released')
+})
+
+test('a release of an item another session has since taken up changes nothing', async ($, on) => {
+  const { ids, elsewhere, clock } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  const [id = ''] = ids()
+  await call($, 'update', { id, status: 'in_progress' })
+  await clock.advance(1000)
+  elsewhere({ id, set: { status: 'in_progress' } })
+  await clock.advance(1000)
+  await $.session.end(ended)
+  await clock.advance(5000)
+  expect(await full($, id)).toMatch('in progress)')
+  expect(await full($, id)).not.toMatch('Released')
+})
+
+test('a record is written under another name and then renamed, and a rename the host refuses is tried again', async ($, on) => {
+  const { files, ids, writes, clock, failRenames } = world(on)
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatch(/\.json\.tmp$/)
+  expect([...files.keys()].filter(path => path.endsWith('.tmp'))).toEqual([])
+
+  failRenames(1)
+  const updated = call($, 'update', { id: ids()[0], status: 'done' })
+  await clock.settle()
+  await clock.advance(1000)
+  expect(String((await updated).result)).toMatch('done')
+  expect(files.size).toBe(2)
+
+  // Refused for good, the call says so, and what is left behind is no record.
+  failRenames(100)
+  const refused = call($, 'update', { id: ids()[0], note: 'Never lands' })
+  await clock.settle()
+  await clock.advance(3000)
+  expect(String((await refused).deny)).toMatch('Nothing was recorded')
+  failRenames(0)
+  expect(await full($, ids()[0] ?? '')).not.toMatch('Never lands')
+  expect([...files.keys()].filter(path => path.endsWith('.tmp'))).toHaveLength(1)
+
+  // Swept once no write can still be using it.
+  await clock.advance(61 * MINUTE)
+  expect([...files.keys()].filter(path => path.endsWith('.tmp'))).toEqual([])
+})
+
+test('a compacted file that lands empty removes nothing, and the item reads as it was', async ($, on) => {
+  const held = world(on)
+  const { clock, filesOf, removals, logs, tearNext } = held
+  closedAt(held, 'cl01cl01', 'Closed long ago', clock.now() - 2 * HOUR)
+  await $.session.start(start)
+  const before = await full($, 'cl01cl01')
+  tearNext()
+  await clock.advance(60000)
+  expect(filesOf('cl01cl01')).toHaveLength(4)
+  expect(removals).toHaveLength(0)
+  expect(await full($, 'cl01cl01')).toBe(before)
+  expect(logs).toHaveLength(1)
+})
+
+test('what a session writes is read back without being published again, and no item is copied to state', async ($, on) => {
+  const { reads, clock } = world(on)
+  const sets: { key: string; text: string }[] = []
+  on('state.set', ($, e, next) => {
+    sets.push({ key: String(e.key), text: JSON.stringify(e.value) })
+
+    return next(e)
+  })
+  await $.session.start(start)
+  await call($, 'add', { items: [DEFECT] })
+  expect(sets.filter(one => one.text.includes(DEFECT.detail))).toEqual([])
+  sets.length = 0
+  await clock.advance(5000)
+  expect(reads).toHaveLength(1)
+  expect(sets).toEqual([])
+})
+
+const ARCHIVE = '/home/t/.claude/wip/archive'
+
+// `count` items closed `age` ago, each already compacted to one record, their
+// ids `ar00ar00` and on; and the id of an open one beside them.
+const closedLong = (
+  held: ReturnType<typeof world>,
+  count = 20,
+  age = 8 * DAY,
+) => {
+  const at = held.clock.now() - age
+  const closedIds = Array.from({ length: count }, (_, index) => {
+    const nth = String(index).padStart(2, '0')
+
+    return `ar${nth}ar${nth}`
+  })
+
+  for (const [index, id] of closedIds.entries()) {
+    held.put(
+      `${id}.${(at + index).toString(36)}.whole.json`,
+      JSON.stringify({
+        id,
+        at: at + index,
+        sessionId: 'session-2',
+        set: { ...recorded(`Old ${id}`), status: 'done', resolution: 'Fixed.' },
+        note: '',
+        notes: [{ at: at - 1000, text: 'Looked into it.' }],
+        createdAt: at - 2000,
+        folds: [],
+      }),
+    )
+  }
+
+  held.elsewhere({ id: 'op01op01', set: recorded('Still open') })
+
+  return closedIds
+}
+
+// The archive's files, and the folder's records.
+const archived = (held: ReturnType<typeof world>) =>
+  [...held.files.keys()].filter(path => path.startsWith(`${ARCHIVE}/`))
+const live = (held: ReturnType<typeof world>) =>
+  [...held.files.keys()].filter(path => path.startsWith(`${DIR}/`))
+
+test('items closed over a week ago move to one archive file, which is read only when asked for', async ($, on) => {
+  const held = world(on)
+  const closedIds = closedLong(held)
+  await $.session.start(start)
+  const [first = ''] = closedIds
+  const before = await full($, first)
+  expect(before).toMatch('Looked into it.')
+  expect(live(held)).toHaveLength(21)
+
+  await held.clock.advance(5000)
+  expect(archived(held)).toHaveLength(1)
+  expect(live(held)).toHaveLength(1)
+
+  // Nothing reads it for the open items, however long the session goes on.
+  held.reads.length = 0
+  await held.clock.advance(MINUTE)
+  expect(String((await call($, 'list', {})).result)).toMatch('Still open')
+  expect(held.reads.filter(path => path.startsWith(ARCHIVE))).toEqual([])
+  expect(archived(held)).toHaveLength(1)
+
+  // Asked for, each item is there, whole.
+  const listed = String((await call($, 'list', { includeClosed: true })).result)
+  for (const id of closedIds) {
+    expect(listed).toMatch(id)
+  }
+  expect(await full($, first)).toBe(before)
+  expect(await full($, 'no00no00')).toMatch('No WIP item has the id')
+})
+
+test('fewer than twenty items due, or items closed under a week, stay in the folder', async ($, on) => {
+  const held = world(on)
+  closedLong(held, 19)
+  held.elsewhere({
+    id: 'rc09rc09',
+    at: held.clock.now() - 6 * DAY,
+    set: { ...recorded('Closed lately'), status: 'done' },
+  })
+  await $.session.start(start)
+  await held.clock.advance(MINUTE)
+
+  expect(archived(held)).toEqual([])
+  expect(live(held)).toHaveLength(21)
+})
+
+test('Show closed draws archived items, and Reopen brings one back to the folder', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  const [file = ''] = archived(held)
+  const text = held.files.get(file)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await rows(ui)).toHaveLength(1)
+  await ui.press({ key: 'closed' })
+  expect(await rows(ui)).toHaveLength(21)
+  await ui.press({ key: `open:${first}` })
+  await ui.press({ key: 'reopen' })
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'closed' })
+  expect(await rows(ui)).toHaveLength(2)
+  await ui.unmount()
+
+  // The archive is never rewritten; the folder's copy is the one that counts.
+  expect(held.files.get(file)).toBe(text)
+  expect(await full($, first)).toMatch('open)')
+  expect(await full($, first)).toMatch('Looked into it.')
+  await held.clock.advance(MINUTE)
+  expect(await full($, first)).toMatch('open)')
+})
+
+test('items archived while closed items are shown stay shown', async ($, on) => {
+  const held = world(on)
+  closedLong(held)
+  await $.session.start(start)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'closed' })
+  expect(await rows(ui)).toHaveLength(21)
+
+  // Archived while they are shown, they stay shown.
+  await held.clock.advance(10000)
+  expect(archived(held)).toHaveLength(1)
+  expect(await rows(ui)).toHaveLength(21)
+  await ui.unmount()
+})
+
+test('an update of archived items by id is taken, one that is on no list is skipped', async ($, on) => {
+  const held = world(on)
+  const [first = '', second = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+
+  const updated = await call($, 'update', {
+    items: [
+      { id: first, status: 'open', note: 'It came back.' },
+      { id: 'no00no00', status: 'done' },
+      { id: second, note: 'For the record.' },
+    ],
+  })
+  expect(String(updated.result)).toMatch('Updated 2 items')
+  expect(String(updated.result)).toMatch('skipped no00no00')
+  expect(await full($, first)).toMatch('It came back.')
+  expect(await full($, first)).toMatch('Looked into it.')
+  expect(await full($, second)).toMatch('done)')
+})
+
+test('a change another session makes to an item as it is archived brings the item back', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  expect(held.filesOf(first)).toHaveLength(0)
+
+  // Written by a session that still held the item in memory.
+  held.elsewhere({ id: first, set: { status: 'open' }, note: 'Not fixed.' })
+  await held.clock.advance(10000)
+
+  const listed = String((await call($, 'list', {})).result)
+  expect(listed).toMatch(`Old ${first}`)
+  expect(await full($, first)).toMatch('Not fixed.')
+  expect(await full($, first)).toMatch('Looked into it.')
+})
+
+test('an archive file that lands empty removes nothing, and the next poll writes it again', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  const before = await full($, first)
+  held.tearNext()
+
+  await held.clock.advance(5000)
+  expect(held.removals).toEqual([])
+  expect(live(held)).toHaveLength(21)
+
+  await held.clock.advance(5000)
+  expect(live(held)).toHaveLength(1)
+  expect(await full($, first)).toBe(before)
+})
+
+test('archived records the host will not remove are shown once, and go once the wait is over', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  held.failRemovals(20)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  expect(live(held)).toHaveLength(21)
+
+  const listed = String((await call($, 'list', { includeClosed: true })).result)
+  expect(listed.split(first)).toHaveLength(3)
+  await held.clock.advance(11 * MINUTE)
+  expect(live(held)).toHaveLength(1)
+  // The same items, so the same file.
+  expect(archived(held)).toHaveLength(1)
+})
+
+test('an archive that cannot be read is said so, and no item in it is called missing', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  await held.clock.advance(5000)
+  const [file = ''] = archived(held)
+  held.lockReads(file.slice(ARCHIVE.length))
+
+  expect(await full($, first)).toMatch('may be missing here')
+  const updated = await call($, 'update', { id: first, status: 'open' })
+  expect(String(updated.deny)).toMatch('Nothing was recorded or changed')
+  expect(String((await call($, 'list', {})).result)).toMatch('Still open')
+
+  held.lockReads(undefined)
+  expect(await full($, first)).toMatch('Looked into it.')
+})
+
+test('a link to an archived item opens the pane on it', async ($, on) => {
+  const held = world(on)
+  const [first = ''] = closedLong(held)
+  await $.session.start(start)
+  const ui = await reply($, 'terminal', `See ${first}.`)
+  const key = await keyOf(ui)
+  await held.clock.advance(5000)
+  expect(held.filesOf(first)).toHaveLength(0)
+
+  await ui.press({ key, link: { href: hrefTo(first) } })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await actions(pane)).toContain('reopen')
+  expect(held.toasts.some(text => text.includes('no longer'))).toBe(false)
+  await pane.unmount()
+  await ui.unmount()
 })

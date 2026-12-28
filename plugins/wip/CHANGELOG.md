@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-26
+
 The first release of the plugin. The entries under Fixed are defects found and
 fixed in review before the release, kept here so the review record stands.
 
@@ -16,6 +18,8 @@ fixed in review before the release, kept here so the review record stands.
   and decisions sessions turn up, grouped as Decisions, Defects, Issues and
   Tasks and sorted critical to low. Each heading folds its section to the
   heading and count, and the choice is kept across sessions.
+- **Show closed** lists the 50 most recently closed items, and 50 more with
+  each press of **Show more closed**, so a long history does not slow the pane.
 - The pane opens by itself at session start only where the terminal docks it
   beside the transcript (the fullscreen layout). On the main screen it opens
   when asked, as a box above the prompt as tall as the list needs, up to what
@@ -70,9 +74,47 @@ fixed in review before the release, kept here so the review record stands.
 - Failure reporting on every write: a batch whose write fails part way says
   what was recorded and what to send again, and a pane action the folder
   refuses says why in a toast and leaves the item as it was.
+- An archive, `~/.claude/wip/archive/`, for items closed over a week ago. They
+  leave the folder every session reads, up to 200 to a file, and are read only
+  when asked for. Changing or reopening one brings it back.
 
 ### Fixed
 
+- Files are removed with Claude Code's own file call instead of `rm`, `del` and
+  `rmdir`, so the plugin starts no other program. A file another session removed
+  first counts as removed.
+- Polls piled up when the folder took over five seconds to list, each listing
+  it again, and every call and press waited behind them. A poll that comes due
+  while one is queued or running is skipped.
+- `/wip`, the `wip:` button and a pressed id waited for the folder before
+  opening the pane. The pane opens at once from the items as last read.
+- `mcp__wip__list` waited as long as the folder took. After three seconds it
+  answers with the items as last read and says they may be out of date.
+- Claude's calls, presses in the pane, compaction and the folder's reads waited in
+  one queue, so one slow or hung disk call held up everything. Records are now
+  written apart from the reads, compaction runs beside both, a wait for the
+  folder ends after three seconds and one for a write after six, and a hung
+  listing is given up after thirty.
+- A session's first prompt waited for the whole folder to be read, one record
+  at a time. It waits three seconds at most, and records are read 32 at a time.
+- A record was written straight under its name, so a write cut off left an empty
+  file and lost the change. It is written under a temporary name and renamed,
+  a compacted file is read back before the files it replaces are removed, and
+  files that hold no record are named in the log. This needs Claude Code
+  2.1.333.
+- A session that ended on a slow disk ran out of time re-reading the folder and
+  left its items in progress. It releases them from memory, and a release never
+  ends another session's claim.
+- A failure to redraw the pane after a write was answered as nothing recorded.
+  The write is reported, and the next poll brings the pane level.
+- Every change copied every item, closed ones and details included, to the
+  session's state, and the band read them all back to show four counts. The
+  state holds the counts and a revision number, and the items stay in the
+  module. A session's own record is no longer published a second time when it
+  is read back.
+- A record whose read failed once, as while another process held the file, was
+  passed over for the rest of the session. It is read again on the next
+  listing, and its item is not compacted meanwhile.
 - Tool calls that waited in the plugin's queue behind a slow folder listing
   outran their budget, were answered as not in time, then ran anyway and had
   the host end the plugin as a runaway. A call given up by the host is no
@@ -113,4 +155,5 @@ fixed in review before the release, kept here so the review record stands.
 - A reload into a version with folded sections threw on a view an earlier
   version wrote, leaving the pane blank until the next reload.
 
-[Unreleased]: https://github.com/endjin/endjin-marketplace/pull/7
+[Unreleased]: https://github.com/endjin/endjin-marketplace/commits/main/plugins/wip
+[1.0.0]: https://github.com/endjin/endjin-marketplace/pull/12

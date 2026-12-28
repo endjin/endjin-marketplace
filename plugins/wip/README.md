@@ -16,8 +16,7 @@ replace a team backlog in GitHub or Azure DevOps.
 /plugin install wip --marketplace endjin/endjin-marketplace
 ```
 
-This needs Claude Code 2.1.275 or later. On an earlier version, add the marketplace with
-`/plugin marketplace add endjin/endjin-marketplace`, then run `/plugin install wip@endjin`.
+This needs Claude Code 2.1.333 or later, the first that lets a mod rename a file.
 
 ## What you get
 
@@ -25,6 +24,7 @@ This needs Claude Code 2.1.275 or later. On an earlier version, add the marketpl
 | --- | --- |
 | `/wip` | Opens and focuses the pane |
 | WIP pane | Open items grouped as Decisions, Defects, Issues and Tasks, each sorted critical to low; press a heading to fold its section to the heading and its count, or to unfold it, and the choice is kept across sessions |
+| **Show closed** | Lists closed items too: the 50 most recently closed at first, and 50 more with each press of **Show more closed**. Section counts include the ones not drawn yet |
 | Detail view | The item's full context, Claude's recommendation, its options, and the actions below |
 | Row above the prompt | `wip: 4 open, » 1 in progress, ● 2 new, 1 to decide` for the current project, on the terminal and desktop, while it has open items; press `wip:` to open or close the pane. VS Code and mobile show the counts on a plain status line instead, also when they attach to a terminal session |
 | Ids in Claude's replies | On the desktop and in the fullscreen terminal, an item's id is a link that opens the pane on that item |
@@ -69,8 +69,9 @@ An item in progress goes back to open in three ways, so a `»` does not outlive 
 
 - **The session ends.** A session that exits, is cleared or is replaced by a resumed one gives
   back every item it has in progress, each with the note
-  `Released: the session working on it ended.` Items another session has since taken up are left
-  alone.
+  `Released: the session working on it ended.` It does so from memory, without reading the folder,
+  so a slow disk does not use up the second and a half a session has to end in. Items another
+  session has since taken up are left alone.
 - **Claude stops.** Claude is told to set an item back to open, with a note saying what is left,
   when it stops work on it without finishing.
 - **You release it.** A session that crashes writes nothing, so its items stay in progress. An
@@ -101,7 +102,7 @@ Claude but could not be marked in progress, the toast says that instead.
 ## Ids in the transcript
 
 Claude's replies name items by id, such as `iqzyou3r`. On the desktop and in the fullscreen
-terminal, the id of every item on the WIP list, in any project and open or closed, is a link:
+terminal, the id of every item on the WIP list, in any project and open or closed but not archived, is a link:
 click it to open the pane on that item. On the terminal's main screen, and in VS Code and on
 mobile, ids stay plain text: a click there would open a browser, not the pane. An id inside
 a code block or a code span, or inside a link Claude already wrote, is left as it is. An item that
@@ -118,7 +119,14 @@ when that is set). Every session with the plugin enabled reads and writes that f
 it every five seconds, and shows a toast when another session adds an item. After a minute of
 polls that find nothing new, the folder is re-read every thirty seconds instead, until a re-read
 finds a change, the session writes, or you send a prompt; the marks for new items and for the
-age of a claim still move on the five-second poll, which reads no file for them. When none of
+age of a claim still move on the five-second poll, which reads no file for them. A poll that comes
+due while another is still running is skipped. When the folder is slow, the pane opens at once with
+the items as last read, and `mcp__wip__list` answers with them after three seconds, saying they may
+be out of date. An `add`, an `update` or a press in the pane waits three seconds too, then writes its
+record from the items as last read, so an `add` made then can repeat an item another session has
+just recorded. A write not finished after six seconds is answered as one that may yet be recorded.
+A session starts after three seconds at most and reads the rest behind the first prompt, and a
+listing that has not answered after thirty seconds is given up and tried again. When none of
 `CLAUDE_CONFIG_DIR`, `USERPROFILE` and `HOME` is set, an empty value counting as unset, there is
 no folder: the session logs why, and Claude's calls are refused, saying nothing was recorded.
 The same refusal answers a call when the folder cannot be read or written. An `add` of several
@@ -126,7 +134,10 @@ items that fails part way through is refused differently: it lists the items rec
 failure and names the ones to send again.
 
 Each change to an item is a small JSON file of its own, named `<id>.<time>.<token>.json`, that
-says which fields it sets and which note it appends. A file is written once and never rewritten.
+says which fields it sets and which note it appends. A file is written once and never rewritten: it is
+written as `<name>.json.tmp`, which no session reads, and then renamed, so no session sees half a
+record. A `.tmp` file left by a write that was cut off is removed after an hour. A file that is
+empty or not a record is passed over, and named once in each session's log.
 An item is its records applied in time order. So two sessions that change the same item never
 overwrite each other: a note from one and a status from another both stand, and when both set
 the same field the later one wins.
@@ -134,16 +145,25 @@ the same field the later one wins.
 The folder is kept small by compaction. A closed item that has rested for an hour has its records
 folded into one file, which names the files it replaces, and those are removed; a session that
 sees both folds the item once. A change made meanwhile, which the compacted file does not name,
-still applies after it. Three items are compacted a poll, the compacted file is written before
-anything is removed, and a removal the file system refuses is tried again ten minutes later. The
-removal runs `rm -f`, or `del` on Windows, since the engine's own file calls cannot remove a
-file; a host without either leaves the files in place, read as before.
+still applies after it. Three items are compacted a poll, beside the other work so a slow removal
+holds up nothing. The files a compacted one replaces are removed on a later poll, once it has been
+read back whole, and a removal the file system refuses is tried again ten minutes later.
 
 The pane lists the current project's items; **All projects** shows the rest. An item from
 another project says so in its detail view, because acting on it runs in the session you are in,
 not the one that recorded it.
 
-Items are never deleted, only marked done or dismissed. To clear the WIP list, delete the files.
+Items closed for a week move to the archive, `~/.claude/wip/archive/`, so the folder every session
+reads whole does not grow with everything you ever finished. Up to 200 items go in one file, once at
+least 20 are due. An archive file is written once and never rewritten, and it is read back and
+compared before the records in it are removed. No session reads the archive until something asks for
+an archived item: **Show closed**, `mcp__wip__list` with `includeClosed`, or an id that is not in the
+folder. It is let go from memory afterwards. Changing or reopening an archived item brings it back to
+the folder, and so does a change another session makes just as the item is archived. The id of an
+archived item in a reply is drawn as a link only while the item is in the folder.
+
+Items are never deleted, only marked done or dismissed. To clear the WIP list, delete the files in
+`items` and `archive`.
 
 The plugin was called `backlog` before, and kept its records in `~/.claude/backlog/items/`. Each
 session start moves any records it finds there into the WIP folder. A record the WIP folder
@@ -171,7 +191,7 @@ Claude whole.
 
 ## Requirements and limits
 
-- Claude Code with mod support (function hooks). Built and tested against 2.1.289; the API is
+- Claude Code with mod support (function hooks). Built and tested against 2.1.358; the API is
   early access and may change between releases.
 - Claude Code only. The plugin is a hooks module (`hooks/register.tsx`), which other agents that
   read this marketplace do not run.
